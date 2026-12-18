@@ -342,27 +342,33 @@ func listRows(context *native.Context, key any) native.Element {
 	return native.Column(context.Key(key)).FillWidth().Dividers(1, context.Theme().Border.Alpha(0.65))
 }
 
-// dataTable 把表头固定在 top（距页面滚动容器顶边的距离）：表头单独画成不透明的一行，
-// 用负外边距把原生表头盖住，行从它下面穿过；表格放进横向滚动容器，表头跟着它横向移动。
+// dataTable 把 above（搜索条，可为空）和表头固定在 top（距页面滚动容器顶边的距离）：它们画成
+// 不透明的一块，用负外边距把原生表头盖住，行从它下面穿过；表格放进横向滚动容器，表头跟着它横向移动。
 // 返回的仍是原生表格，保留键盘和选中。
-func dataTable(context *native.Context, key string, state *native.ListState, columns []native.TableColumn, rows int, top, cellHeight float32, cell func(int, int)) native.Element {
+func dataTable(context *native.Context, key string, state *native.ListState, columns []native.TableColumn, rows int, top, cellHeight float32, above func(), cell func(int, int)) native.Element {
 	theme := context.Theme()
 	headHeight, padding := theme.Space(8), theme.Space(2.5)
 	var width float32
 	for _, column := range columns {
 		width += column.Width
 	}
+	tableHeight := 3 + headHeight + float32(rows)*(cellHeight+2*theme.Space(1.5))
 	var table native.Element
 	native.Column(context.Key(key + "-card")).FillWidth().Children(func() {
 		// 表头必须先于横向滚动容器创建：子元素按创建顺序排布，先建滚动容器会把表头挤到表格下面。
-		head := native.Row(context.Key(key+"-head")).FillWidth().Height(headHeight).Sticky().Top(top).Clip().
-			Background(contentColor(theme)).Border(1, theme.Border.Alpha(0.5)).
-			Radius(controlRadius, controlRadius, 0, 0)
+		head := native.Column(context.Key(key + "-head")).FillWidth().Gap(5).Sticky().Top(top).Background(contentColor(theme))
 		head.Children(func() {
-			for _, column := range columns {
-				native.Text(context, column.Title).Width(column.Width).Padding(0, padding).
-					FontWeight(600).TextColor(theme.TextMuted).SingleLine()
+			if above != nil {
+				above()
 			}
+			native.Row(context).FillWidth().Height(headHeight).Clip().
+				Background(contentColor(theme)).Border(1, theme.Border.Alpha(0.5)).
+				Radius(controlRadius, controlRadius, 0, 0).Children(func() {
+				for _, column := range columns {
+					native.Text(context, column.Title).Width(column.Width).Padding(0, padding).
+						FontWeight(600).TextColor(theme.TextMuted).SingleLine()
+				}
+			})
 		})
 		scroller := native.ScrollHorizontal(context.Key(key+"-x")).FillWidth().Margin(-headHeight, 0, 0, 0)
 		head.ScrollWith(scroller)
@@ -373,11 +379,14 @@ func dataTable(context *native.Context, key string, state *native.ListState, col
 			// 实测 Shrink(0) 的行上，横向滚轮不会落到这个横向滚动容器。
 			native.Row(context).FillWidth().Children(func() {
 				table = native.Table(context.Key(key), state, columns, rows, cell).MinWidth(width).Grow(1).
-					Height(3+headHeight+float32(rows)*(cellHeight+2*theme.Space(1.5))).
+					Height(tableHeight).
 					Background(panelColor(theme).Alpha(0.45)).Border(1, theme.Border.Alpha(0.5)).Radius(controlRadius).
 					Dividers(1, theme.Border.Alpha(0.45))
 			})
 		})
+		// 原生表头留在流里：固定块被滚动顶下去时它会从上方露出来，用同色遮罩盖住。
+		// 负的上外边距把遮罩挪回表头位置，正的下外边距把这一行占的高度还原。
+		native.Row(context).FillWidth().Height(headHeight).Margin(-tableHeight, 0, tableHeight-headHeight, 0).Background(contentColor(theme))
 	})
 	return table
 }

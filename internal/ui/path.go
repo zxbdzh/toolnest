@@ -53,14 +53,21 @@ func (controller *Controller) pathPane(context *native.Context, key, title strin
 				controller.actions.Copy(scope.Text)
 			}
 		})
-		if searchField(context, "search", &pane.query, "搜索路径，保留原始顺序", title+"搜索").FillWidth().Changed() {
-			pane.selected = -1
-			*list = native.ListState{}
-		}
 		entries := filterEntries(scope.Entries, pane.query)
-		list.Selected = &pane.selected
-		list.Key = func(row int) any { return entries[row].Index }
-		list.Label = func(row int) string { return entryText(entries[row]) }
+		bind := func() {
+			list.Selected = &pane.selected
+			list.Key = func(row int) any { return entries[row].Index }
+			list.Label = func(row int) string { return entryText(entries[row]) }
+		}
+		// 搜索条和表头一起固定在胶囊下沿；筛选变化时清掉原生列表的选中，再按新结果绑定。
+		search := func() {
+			if searchField(context, "search", &pane.query, "搜索路径，保留原始顺序", title+"搜索").FillWidth().Changed() {
+				pane.selected = -1
+				*list = native.ListState{}
+				bind()
+			}
+		}
+		bind()
 		columns := []native.TableColumn{{Title: "序号", Width: 58, Fixed: true}, {Title: "路径 · 只读", Width: 680}}
 		if len(entries) == 0 {
 			heading, reason := "没有匹配的路径", "清空搜索，查看保留原序号的全部路径。"
@@ -69,10 +76,11 @@ func (controller *Controller) pathPane(context *native.Context, key, title strin
 			} else if len(scope.Entries) == 0 {
 				heading, reason = "PATH 值为空", "完整复制仍保留原始内容，不合并空项。"
 			}
+			search()
 			emptyState(context, heading, reason)
 		} else {
 			// 沿用原生 Table 的键盘、选中和横向滚动，不以手绘行替代可访问控件。
-			if dataTable(context, "entries", list, columns, len(entries), top, tableRowHeight-10, func(row, column int) {
+			if dataTable(context, "entries", list, columns, len(entries), top, tableRowHeight-10, search, func(row, column int) {
 				if column == 0 {
 					tableCellText(context, fmt.Sprintf("%02d", entries[row].Index), true, true)
 					return
@@ -108,8 +116,9 @@ func (controller *Controller) snapshotsPage(context *native.Context, width float
 			}
 		}
 	}
-	// 搜索条随页面滚动；只有表头固定在胶囊下沿。
-	native.Row(context.Key("snapshot-search-bar")).FillWidth().Height(controlHeight).Gap(10).AlignItems(native.Center).Children(func() {
+	// 搜索条固定在胶囊下沿；列表表头紧贴在它下面（见 snapshotRows）。
+	native.Row(context.Key("snapshot-search-bar")).FillWidth().Height(controlHeight).Gap(10).AlignItems(native.Center).
+		Sticky().Top(controller.pinTop()).Background(contentColor(context.Theme())).Children(func() {
 		native.Text(context, "快照库").FontSize(controlTextSize(context)).TextColor(context.Theme().TextMuted)
 		searchField(context, "snapshot-search", &controller.snapshotQuery, "搜索时间、来源或摘要", "搜索快照").Grow(1)
 		count := len(controller.selectedSnapshots())
@@ -198,10 +207,13 @@ func (controller *Controller) snapshotRows(context *native.Context, width float3
 		controller.snapshotList.Label = func(row int) string { return snapshots[row].CreatedAt + " " + snapshots[row].Summary }
 		// 快照是主从浏览而非数据表。原生 List 保留虚拟化、方向键和 Enter；
 		// 列表行的实底由本页按钮统一绘制，不再被 Table 强制换成整块 Accent。
-		native.Row(context.Key("snapshot-list-head")).FillWidth().Height(30).Padding(0, 12).Gap(8).AlignItems(native.Center).
-			Sticky().Top(top).Background(contentColor(theme)).Children(func() {
-			native.Text(context, "选择").Width(24).FontSize(detailSize(context)).TextColor(theme.TextMuted)
-			native.Text(context, "创建时间 / 内容").FontSize(detailSize(context)).TextColor(theme.TextMuted)
+		// 表头紧贴在固定的搜索条下面：多出的 6px 上内边距就是列表间距，滚动时行不会从缝里露出来。
+		native.Column(context.Key("snapshot-list-head")).FillWidth().Padding(6, 0, 0, 0).
+			Sticky().Top(top + controlHeight).Background(contentColor(theme)).Children(func() {
+			native.Row(context).FillWidth().Height(30).Padding(0, 12).Gap(8).AlignItems(native.Center).Children(func() {
+				native.Text(context, "选择").Width(24).FontSize(detailSize(context)).TextColor(theme.TextMuted)
+				native.Text(context, "创建时间 / 内容").FontSize(detailSize(context)).TextColor(theme.TextMuted)
+			})
 		})
 		// 原生 List 仍管理选择和键盘；仅在此列表移除默认 Accent 整行底，
 		// 防止它从内嵌圆角的外缘漏出。勾选和操作按钮保留完整原主题。
@@ -378,7 +390,7 @@ func (controller *Controller) changesView(context *native.Context, changes []app
 		native.Text(context, "所选范围的可见内容没有差异；恢复安全校验以业务层原始数据为准。").FontSize(detailSize(context)).TextColor(context.Theme().TextMuted)
 	}
 	columns := []native.TableColumn{{Title: "范围 / 变化", Width: 150}, {Title: "之前", Width: 420}, {Title: "之后", Width: 420}}
-	dataTable(context, "changes", nil, columns, len(changes), controller.pinTop(), tableRowHeight-12, func(row, column int) {
+	dataTable(context, "changes", nil, columns, len(changes), controller.pinTop(), tableRowHeight-12, nil, func(row, column int) {
 		change := changes[row]
 		text := change.Scope + " · " + change.Kind
 		if column == 1 {
@@ -408,7 +420,7 @@ func (controller *Controller) records(context *native.Context) {
 		return
 	}
 	columns := []native.TableColumn{{Title: "时间", Width: 168}, {Title: "操作", Width: 100}, {Title: "触发", Width: 85}, {Title: "结果", Width: 100}, {Title: "说明", Width: 450}, {Title: "详情", Width: 64, Fixed: true}}
-	dataTable(context, "records", &controller.recordList, columns, len(records), top, max(tableRowHeight-10, 30), func(row, column int) {
+	dataTable(context, "records", &controller.recordList, columns, len(records), top, max(tableRowHeight-10, 30), nil, func(row, column int) {
 		record := records[row]
 		values := []string{displayTime(record.At), record.Operation, operationLabel(record.Trigger), operationLabel(record.Outcome), record.Message}
 		if column < len(values) {

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -141,7 +142,7 @@ func TestNativeLayoutsAndTabs(t *testing.T) {
 	}
 }
 
-// 整页滚动下的三件事：自绘表头在表格上方并随表格横向移动、工具栏随滚动收窄、表头贴在胶囊下沿。
+// 整页滚动下的三件事：自绘表头在表格上方并随表格横向移动、工具栏随滚动收窄、搜索框与表头贴在胶囊下沿。
 func TestScrolledPageKeepsTableHeaderAndToolbarInStep(t *testing.T) {
 	// 条目多一些，页面才滚得到让表头贴上胶囊的位置。
 	actions := fixture()
@@ -159,6 +160,7 @@ func TestScrolledPageKeepsTableHeaderAndToolbarInStep(t *testing.T) {
 	if search.Y+search.H > head.Y || head.Y+head.H > row.Y {
 		t.Fatalf("search %.0f..%.0f, header %.0f..%.0f, row %.0f..%.0f: not stacked", search.Y, search.Y+search.H, head.Y, head.Y+head.H, row.Y, row.Y+row.H)
 	}
+	restGap := head.Y - search.Y
 	tester.Scroll(300, 250, 40, 0)
 	tester.Frame()
 	movedHead, _ := tester.Find("路径 · 只读")
@@ -171,9 +173,11 @@ func TestScrolledPageKeepsTableHeaderAndToolbarInStep(t *testing.T) {
 	if controller.pageScroll().Y <= 0 || toolbarHeight(controller.pageScroll().Y) != toolbarCompact {
 		t.Fatalf("page scroll %.0f did not compact the toolbar", controller.pageScroll().Y)
 	}
+	pin := controller.pinTop()
+	search, _ = tester.Find("用户 PATH搜索")
 	stuck, _ := tester.Find("路径 · 只读")
-	if stuck.Y < controller.pinTop() || stuck.Y > controller.pinTop()+12 {
-		t.Fatalf("header at %.1f, want just below the capsule at %.1f", stuck.Y, controller.pinTop())
+	if math.Abs(float64(search.Y-pin)) > 0.5 || math.Abs(float64(stuck.Y-search.Y-restGap)) > 0.5 {
+		t.Fatalf("search at %.1f and header at %.1f, want %.1f and %.1f", search.Y, stuck.Y, pin, pin+restGap)
 	}
 	if err := tester.Click("复制选中"); err != nil {
 		t.Fatalf("button in the scrolled page: %v", err)
