@@ -72,19 +72,21 @@ func (controller *Controller) sidebar(context *native.Context, width float32) {
 			}
 		}
 		native.Text(context, "v"+controller.view.Version).FontSize(detailSize(context)).TextColor(theme.TextMuted).Padding(6, 8, 2, 8).SingleLine()
-		// 一个连续滑移的选中底承接页面切换：矩形取当前项的实际布局，子按钮只处理命中与文本。
+		// 一个连续滑移并按速度拉长的选中底承接页面切换：矩形取当前项的实际布局，子按钮只处理命中与文本。
 		card.Draw(func(painter *native.Painter, bounds native.Rect) {
 			target, visible := float32(0), float32(0)
 			if active >= 0 {
 				target, visible = items[active].LayoutBounds().Y, 1
 			}
 			position := card.AnimateTo("active-position", target, native.Animation{Spring: native.SpringOptions{Duration: 240 * time.Millisecond}})
-			opacity := card.AnimateTo("active-opacity", visible, native.Animation{Duration: 150 * time.Millisecond})
+			opacity := card.AnimateTo("active-opacity", visible, native.Animation{Spring: native.SpringOptions{Duration: 200 * time.Millisecond}})
+			// 选中底沿运动方向拉长，像一滴液体滑过去；静止和到位后回到条目高度。
+			stretch := selectionStretch(card.Velocity("active-position")) / 2
 			fill, edge := native.Hex("#ffffff").Alpha(0.7*opacity), native.Hex("#ffffff").Alpha(0.58*opacity)
 			if theme.Dark {
 				fill, edge = native.Hex("#a4b7cd").Alpha(0.18*opacity), native.Hex("#ffffff").Alpha(0.1*opacity)
 			}
-			pill := native.Rect{X: bounds.X + 8, Y: position, W: bounds.W - 16, H: 40}
+			pill := native.Rect{X: bounds.X + 8, Y: position - stretch, W: bounds.W - 16, H: 40 + 2*stretch}
 			painter.Fill(pill, fill, 15)
 			painter.Stroke(pill, edge, 15, 1)
 		})

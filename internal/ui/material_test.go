@@ -202,3 +202,74 @@ func TestNavigationMotionRemainsInterruptibleWithoutDelayingPageChange(t *testin
 		}
 	}
 }
+
+func TestHouseTransitionsUseInterruptibleSprings(t *testing.T) {
+	for _, reduceMotion := range []bool{false, true} {
+		var color, motion native.ElementTransition
+		tester := native.NewTesterWith(func(context *native.Context) {
+			color, motion = colorTransition(context), motionTransition(context)
+		}, 64, 64, native.TesterOptions{Preferences: native.Preferences{ReduceMotion: reduceMotion}})
+		tester.Frame()
+		if reduceMotion {
+			if color.Duration != -1 || motion.Duration != -1 || color.Animation != nil || motion.Animation != nil {
+				t.Fatalf("reduce motion must land at once: color=%+v motion=%+v", color, motion)
+			}
+			continue
+		}
+		for name, transition := range map[string]native.ElementTransition{"color": color, "motion": motion} {
+			if transition.Animation == nil || transition.Animation.Duration != 0 || transition.Animation.Spring.Duration <= 0 {
+				t.Fatalf("%s transition is not an interruptible spring: %+v", name, transition.Animation)
+			}
+		}
+	}
+}
+
+func TestNavigationSelectionStretchesInFlightAndSettles(t *testing.T) {
+	// 选中底是玻璃卡上的白色胶囊：取条目右侧没有文字的一列，按亮度量出它的上下沿。
+	measure := func(tester *native.Tester) (top, height int) {
+		item, exists := tester.Find("关于与更新")
+		if !exists {
+			t.Fatal("sidebar item missing")
+		}
+		frame := tester.Image()
+		x := int(item.X + item.W*0.85)
+		first, last := -1, -1
+		for y := range frame.Bounds().Dy() {
+			if frame.RGBAAt(x, y).R >= 246 {
+				if first < 0 {
+					first = y
+				}
+				last = y
+			}
+		}
+		if first < 0 {
+			t.Fatal("selection pill not found")
+		}
+		return first, last - first + 1
+	}
+	// 减少动态效果时直接到位，给出静止时选中底的位置和高度。
+	direct := native.NewTesterWith(New(fixture()).render, 1180, 780, native.TesterOptions{
+		Dark: false, Preferences: native.Preferences{ReduceTransparency: true, ReduceMotion: true},
+	})
+	if err := direct.Click("关于与更新"); err != nil {
+		t.Fatal(err)
+	}
+	wantTop, wantHeight := measure(direct)
+	if wantHeight < 38 || wantHeight > 42 {
+		t.Fatalf("reduce motion did not land the selection at once: top=%d height=%d", wantTop, wantHeight)
+	}
+	tester := native.NewTesterWith(New(fixture()).render, 1180, 780, native.TesterOptions{
+		Dark: false, Preferences: native.Preferences{ReduceTransparency: true},
+	})
+	if err := tester.Click("关于与更新"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Advance(40 * time.Millisecond)
+	if _, height := measure(tester); height < wantHeight+8 {
+		t.Fatalf("selection did not stretch while moving: %d (rest %d)", height, wantHeight)
+	}
+	tester.Advance(600 * time.Millisecond)
+	if top, height := measure(tester); top != wantTop || height != wantHeight {
+		t.Fatalf("selection did not settle where reduce motion lands it: top=%d height=%d want %d/%d", top, height, wantTop, wantHeight)
+	}
+}

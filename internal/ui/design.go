@@ -119,14 +119,19 @@ func motionTransition(context *native.Context) native.ElementTransition {
 	if context.Preferences().ReduceMotion {
 		return native.ElementTransition{Duration: -1, Colors: true}
 	}
-	// 弹层只从自身轻微聚焦，不让整页内容上飘；关闭沿同一路径收回。
+	// 弹层用可中断弹簧从自身轻微聚焦处弹入；离场副本不会再被新目标打断，用更快的缓出收回。
 	return native.ElementTransition{
-		Duration:     200 * time.Millisecond,
+		Animation:    &native.Animation{Spring: native.SpringOptions{Duration: 300 * time.Millisecond, Bounce: 0.12}},
 		ExitDuration: 150 * time.Millisecond,
 		Colors:       true,
-		Enter:        &native.Motion{Opacity: 0, Scale: 0.985},
-		Exit:         &native.Motion{Opacity: 0, Scale: 0.99},
+		Enter:        &native.Motion{Opacity: 0, Scale: 0.96},
+		Exit:         &native.Motion{Opacity: 0, Scale: 0.97},
 	}
+}
+
+// selectionStretch 按移动速度把选中底沿运动方向拉长：移动越快越长，静止和到位后回到原尺寸。
+func selectionStretch(speed float32) float32 {
+	return min(max(speed, -speed)*0.02, 16)
 }
 
 func contentInset(width float32) float32 {
@@ -174,7 +179,8 @@ func colorTransition(context *native.Context) native.ElementTransition {
 	if context.Preferences().ReduceMotion {
 		return native.ElementTransition{Colors: true, Duration: -1}
 	}
-	return native.ElementTransition{Colors: true, Shadows: true, Duration: 150 * time.Millisecond}
+	return native.ElementTransition{Colors: true, Shadows: true,
+		Animation: &native.Animation{Spring: native.SpringOptions{Duration: 220 * time.Millisecond}}}
 }
 
 func selectionColor(theme *native.Theme) native.Color {

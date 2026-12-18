@@ -137,7 +137,8 @@ func controlButton(context *native.Context, kind buttonKind, text string, option
 	}
 	transition := colorTransition(context)
 	if button.Pressed() {
-		transition.Duration = -1
+		// 按下即时到位：弹簧字段优先于时长，必须一并清空。
+		transition.Animation, transition.Duration = nil, -1
 	}
 	button.Transition(transition)
 	if options.disabled {
@@ -287,7 +288,11 @@ func segmentedControl(context *native.Context, key any, selected *int, labels ..
 		AlignSelf(native.Start).Shrink(0).Gap(0).Padding(inset).Radius(controlHeight/2).
 		Background(trackColor).Border(border, theme.Border.Alpha(0.3)).FocusRing(false).Label(labels[*selected])
 	parts.Track.Draw(func(painter *native.Painter, bounds native.Rect) {
-		pill := native.Rect{X: bounds.X + contentInset + position*segmentWidth, Y: bounds.Y + contentInset, W: segmentWidth, H: bounds.H - 2*contentInset}
+		// 滑块沿运动方向拉长，到位后回到段宽；两端收在轨道内，不越出圆角。
+		stretch := selectionStretch(parts.Track.Velocity("selection-position")*segmentWidth) / 2
+		left := max(bounds.X+contentInset+position*segmentWidth-stretch, bounds.X+border)
+		right := min(bounds.X+contentInset+(position+1)*segmentWidth+stretch, bounds.X+bounds.W-border)
+		pill := native.Rect{X: left, Y: bounds.Y + contentInset, W: right - left, H: bounds.H - 2*contentInset}
 		painter.Fill(native.Rect{X: pill.X, Y: pill.Y + 1, W: pill.W, H: pill.H}, native.Hex("#132033").Alpha(0.08), radius)
 		selectedColor := native.Hex("#ffffff").Alpha(0.88)
 		if theme.Dark {
