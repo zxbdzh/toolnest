@@ -182,9 +182,7 @@ func runDesktop(env environment, stdout, stderr io.Writer) error {
 		OpenURL:       mygo.Shell.OpenExternal,
 		Startup: func() bool {
 			enabled, err := startup.Enabled(context.Background())
-			if err != nil {
-				desktop.report(err)
-			}
+			desktop.reportStartup(err)
 			return enabled
 		},
 		SetStartup: func(enabled bool) error {
@@ -375,6 +373,14 @@ func (desktop *desktop) show() {
 		desktop.window.Show()
 		desktop.window.Restore()
 		desktop.window.Focus()
+	}
+}
+
+// reportStartup 只上报真正的自启故障：非安装路径的构建本来就不拥有已安装版的自启项，
+// 归属未确认是预期状态，报出来只会让开发版一启动就挂一条无法处理的错误。
+func (desktop *desktop) reportStartup(err error) {
+	if err != nil && (desktop.env.installed || !errors.Is(err, lifecycle.ErrNotOwned)) {
+		desktop.report(err)
 	}
 }
 

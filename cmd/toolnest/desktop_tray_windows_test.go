@@ -251,3 +251,21 @@ func TestTrayRecoveryResendsStateAndKeepsIndependentErrors(t *testing.T) {
 		t.Fatal("successful recovery should resume status deduplication", tray.writes)
 	}
 }
+
+func TestStartupOwnershipIsExpectedOutsideInstallPath(t *testing.T) {
+	var output bytes.Buffer
+	host := &desktop{env: environment{installed: false}, stderr: &output}
+	host.reportStartup(lifecycle.ErrNotOwned)
+	if host.errorText() != "" || output.Len() != 0 {
+		t.Fatal("dev build reported the installed autostart entry as an error", host.errorText())
+	}
+	host.reportStartup(errors.New("自启读取失败"))
+	if host.errorText() != "自启读取失败" {
+		t.Fatal("real startup failure was swallowed", host.errorText())
+	}
+	installed := &desktop{env: environment{installed: true}, stderr: &bytes.Buffer{}}
+	installed.reportStartup(lifecycle.ErrNotOwned)
+	if installed.errorText() != lifecycle.ErrNotOwned.Error() {
+		t.Fatal("installed build did not report an unowned autostart entry", installed.errorText())
+	}
+}
