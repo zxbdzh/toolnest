@@ -105,7 +105,8 @@ func (actions desktopActions) View() app.View {
 		view.LegacyCount = 0
 		view.Isolated = true
 	}
-	if message := actions.host.errorText(); message != "" {
+	// 业务层已经报过同一条系统错误时不再追加，避免同一条提示在窗口里显示两遍。
+	if message := actions.host.errorText(); message != "" && !strings.Contains(view.Error, message) {
 		if view.Error != "" {
 			view.Error += "；"
 		}
