@@ -55,6 +55,7 @@ pwsh -File .\scripts\build.ps1 -Task format -Go '<Go 1.27.4 的 go.exe>'
 - [领域词表](GLOSSARY.md)：统一产品内概念。
 - [框架与产品方向决定](docs/adr/0001-mygo-toolbox.md)。
 - [应用内计划与运行状态决定](docs/adr/0002-in-app-scheduling.md)。
+- [液态玻璃材质与 Apple 式动效重构决定](docs/adr/0004-liquid-glass-apple-motion.md)。
 - [Magpie 与 MyGo 的安装更新调研](docs/research/installation-and-updates.md)。
 - [安装与发布](packaging/README.md)：测试签名、Authenticode、发布门禁与数据保留。
 - [发布说明](docs/releases/0.0.5.md)。
