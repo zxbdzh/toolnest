@@ -139,6 +139,9 @@ func (controller *Controller) saveSettings(ctx context.Context, settings Setting
 	if controller.hooks.Theme != nil {
 		controller.hooks.Theme(settings.Theme)
 	}
+	if settings.DesktopSwitch != previous.Settings.DesktopSwitch {
+		controller.syncDesktopHook()
+	}
 	return nil
 }
 

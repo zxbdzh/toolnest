@@ -15,6 +15,7 @@ import (
 
 	"toolnest/internal/core"
 	"toolnest/internal/network"
+	"toolnest/internal/platform/desktopwheel"
 	"toolnest/internal/update"
 )
 
@@ -69,6 +70,7 @@ type Controller struct {
 	refreshError     string
 	exitGeneration   uint64
 	releasePage      string
+	desktopHook      *desktopwheel.Hook
 }
 
 func New(options Options) (*Controller, error) {
@@ -161,6 +163,7 @@ func (controller *Controller) TryAcquire(operation string) (func(), error) {
 }
 
 func (controller *Controller) Start() {
+	controller.syncDesktopHook()
 	go func() {
 		timer := time.NewTimer(10 * time.Second)
 		defer timer.Stop()
@@ -191,6 +194,9 @@ func (controller *Controller) Start() {
 func (controller *Controller) View() View {
 	controller.mu.RLock()
 	result := controller.view
+	if hook := controller.desktopHook; hook != nil {
+		result.DesktopSwitchLoop = hook.LoopAvailable()
+	}
 	result.Settings = controller.config.Settings
 	result.Settings.ProxyPassword = ""
 	result.Records = slices.Clone(controller.view.Records)
@@ -512,4 +518,28 @@ func (controller *Controller) SetHooks(hooks Hooks) {
 	controller.mu.Lock()
 	controller.hooks = hooks
 	controller.mu.Unlock()
+}
+
+// syncDesktopHook 按已保存的设置启停滚轮钩子；钩子只读桌面列表并模拟按键，不读写 PATH。
+func (controller *Controller) syncDesktopHook() {
+	controller.mu.Lock()
+	enabled := controller.config.Settings.DesktopSwitch && !controller.closed
+	previous := controller.desktopHook
+	controller.desktopHook = nil
+	controller.view.DesktopSwitchError = ""
+	controller.mu.Unlock()
+	if previous != nil {
+		previous.Stop()
+	}
+	if !enabled {
+		return
+	}
+	hook, err := desktopwheel.Start()
+	controller.mu.Lock()
+	defer controller.mu.Unlock()
+	if err != nil {
+		controller.view.DesktopSwitchError = err.Error()
+		return
+	}
+	controller.desktopHook = hook
 }

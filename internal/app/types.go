@@ -22,6 +22,8 @@ type View struct {
 	Result              OperationResult
 	Problems            []Problem
 	Isolated            bool
+	DesktopSwitchError  string
+	DesktopSwitchLoop   bool
 }
 
 type Scope struct {
@@ -76,6 +78,7 @@ type Settings struct {
 	IntervalHours, DailyHour, DailyMinute             int
 	ProxyMode, ProxyURL, ProxyUsername, ProxyPassword string
 	AutoCheck, AutoDownload                           bool
+	DesktopSwitch                                     bool
 }
 
 type Update struct {
