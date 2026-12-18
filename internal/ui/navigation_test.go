@@ -13,9 +13,9 @@ func TestKeyboardNavigationKeepsDraftAndRespectsModal(t *testing.T) {
 	controller := New(fixture())
 	tester := native.NewTester(controller.render, 1180, 780)
 	controller.draft.ProxyURL = "http://127.0.0.1:7890"
-	for index := range 5 {
+	for index := range 6 {
 		tester.Key(native.Cmd, native.Key1+native.Key(index))
-		if index == 0 && controller.page != "home" || index > 0 && (controller.page != "path" || controller.tab != index-1) {
+		if index == 0 && controller.page != "home" || index > 0 && index < 5 && (controller.page != "path" || controller.tab != index-1) || index == 5 && controller.page != "desktop" {
 			t.Fatalf("shortcut %d did not navigate", index+1)
 		}
 	}

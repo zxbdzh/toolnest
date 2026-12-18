@@ -240,8 +240,8 @@ func (controller *Controller) appearanceSettings(context *native.Context) {
 	compactPanel(context, "shortcuts").Padding(0, 0).Gap(0).Dividers(1, context.Theme().Border).Children(func() {
 		settingsGroup(context, "快捷操作", keyboardIcon)
 		field(context, "切换页面", func() {
-			native.Text(context, "Ctrl+1–5").FontSize(controlTextSize(context)).Font("Cascadia Mono")
-			native.Text(context, "概览、PATH 保护、快照、自动备份、活动记录").FontSize(detailSize(context)).TextColor(context.Theme().TextMuted)
+			native.Text(context, "Ctrl+1–6").FontSize(controlTextSize(context)).Font("Cascadia Mono")
+			native.Text(context, "概览、PATH 保护、快照、自动备份、活动记录、桌面切换").FontSize(detailSize(context)).TextColor(context.Theme().TextMuted)
 		})
 		field(context, "打开设置", func() {
 			native.Text(context, "Ctrl+,").FontSize(controlTextSize(context)).Font("Cascadia Mono")

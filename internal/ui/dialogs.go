@@ -233,6 +233,8 @@ func (controller *Controller) confirmDialog(context *native.Context, kind string
 		}
 	case "retry-update":
 		title, body, confirm = "重新尝试此版本？", "这个版本曾启动失败。确认后重新下载并验证，完成前继续使用当前版本；不会立即重启。", "确认重新下载"
+	case "desktop-startup":
+		title, body, confirm = "同时开启开机自启？", "桌面切换需要 ToolNest 一直在后台运行。\n\n开启后，登录时会在托盘中自动运行；也可以稍后在设置里调整。", "同时开启自启"
 	}
 	native.Text(context, title).FontSize(sectionSize(context)).Bold()
 	native.Scroll(context).MaxHeight(280).Children(func() { native.Text(context, body).Selectable() })
@@ -241,9 +243,17 @@ func (controller *Controller) confirmDialog(context *native.Context, kind string
 		if kind == "restart" {
 			cancel = "稍后更新"
 		}
+
+		if kind == "desktop-startup" {
+			cancel = "暂不"
+		}
 		if secondaryButton(context, cancel, controlOptions{key: "confirm-cancel"}).Clicked() {
 			if kind == "restart" {
 				controller.dismissUpdate()
+			}
+
+			if kind == "desktop-startup" {
+				controller.saveDesktopSwitch(true, false)
 			}
 			controller.dismissModal()
 		}
@@ -270,6 +280,8 @@ func (controller *Controller) confirmDialog(context *native.Context, kind string
 				if actions, ok := controller.actions.(interface{ RetryUpdate() }); ok {
 					actions.RetryUpdate()
 				}
+			case "desktop-startup":
+				controller.saveDesktopSwitch(true, true)
 			}
 		}
 	})

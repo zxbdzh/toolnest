@@ -28,7 +28,7 @@ func (controller *Controller) sidebar(context *native.Context, width float32) {
 			native.Text(context, "ToolNest").FontSize(sectionSize(context)).FontWeight(500)
 		})
 		if controller.view.Isolated {
-			native.Text(context, "隔离测试 · 合成数据").FontSize(detailSize(context)).TextColor(theme.Warning).Padding(0, 12, 2, 12)
+			native.Text(context, "隔离测试 · 合成数据").FontSize(detailSize(context)).TextColor(theme.Warning).Padding(0, 12, 2, 12).SingleLine()
 		}
 		var items []native.Element
 		active := -1
@@ -42,6 +42,7 @@ func (controller *Controller) sidebar(context *native.Context, width float32) {
 			{"快照", "path", 1, archiveIcon},
 			{"自动备份", "path", 2, backupIcon},
 			{"活动记录", "path", 3, recordsIcon},
+			{"桌面切换", "desktop", 0, desktopIcon},
 		} {
 			selected := controller.page == item.page && (item.page == "home" || controller.tab == item.tab)
 			button := navigationItem(context, item.label, item.icon, selected)
@@ -153,11 +154,14 @@ func (controller *Controller) shortcuts(context *native.Context) {
 	if controller.modal != "" {
 		return
 	}
-	for index := range 5 {
+	for index := range 6 {
 		context.OnShortcut(native.Cmd, native.Key1+native.Key(index), func() {
 			controller.page, controller.tab = "path", index-1
 			if index == 0 {
 				controller.page, controller.tab = "home", 0
+			}
+			if index == 5 {
+				controller.page, controller.tab = "desktop", 0
 			}
 		})
 	}
@@ -169,3 +173,5 @@ func (controller *Controller) shortcuts(context *native.Context) {
 
 var homeIcon = native.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>`))
 var historyIcon = native.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7M12 7v5l3 2"/></svg>`))
+
+var desktopIcon = native.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>`))

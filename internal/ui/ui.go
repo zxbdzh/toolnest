@@ -180,6 +180,9 @@ drained:
 	}
 	controller.draft.SnapshotDir, controller.base.SnapshotDir = controller.view.Settings.SnapshotDir, controller.view.Settings.SnapshotDir
 	controller.draft.OnboardingDone, controller.base.OnboardingDone = controller.view.Settings.OnboardingDone, controller.view.Settings.OnboardingDone
+
+	// 桌面切换开关立即生效，不属于设置草稿；已保存的值就是唯一状态。
+	controller.draft.DesktopSwitch, controller.base.DesktopSwitch = controller.view.Settings.DesktopSwitch, controller.view.Settings.DesktopSwitch
 	// 轮询不能冲掉未保存的草稿；仅无本地编辑或服务确认保存后才同步。
 	// 保存回执必须来自新的成功修订；托盘等无关错误不能挡住回执，密码保存失败也不能被误认成功。
 	if controller.submitted != nil && controller.pending == "" && controller.view.Busy == "" && controller.view.SettingsRevision > controller.submittedRevision && controller.view.Settings == persistedSettings(*controller.submitted) {
@@ -226,6 +229,10 @@ func (controller *Controller) render(context *native.Context) {
 					native.Column(context.Key(controller.page)).Grow(1).MinHeight(0).Padding(12, contentInset(contentWidth), 12, contentInset(contentWidth)).Gap(6).Children(func() {
 						if controller.page == "settings" {
 							controller.settingsPage(context)
+							return
+						}
+						if controller.page == "desktop" {
+							controller.desktopPage(context)
 							return
 						}
 						switch controller.tab {
@@ -281,9 +288,11 @@ func (controller *Controller) topbar(context *native.Context, width float32) {
 			title = "设置"
 		} else if controller.page == "home" {
 			title = "概览"
+		} else if controller.page == "desktop" {
+			title = "桌面切换"
 		}
 		native.Text(context, title).FontSize(pageTitleSize(context)).FontWeight(500).Grow(1).MinWidth(0).SingleLine().TextColor(theme.Text)
-		if controller.page != "settings" && controller.page != "home" {
+		if controller.page == "path" {
 			refresh, backup := "刷新 PATH", "立即备份"
 			if width < 580 {
 				refresh, backup = "刷新", "备份"
