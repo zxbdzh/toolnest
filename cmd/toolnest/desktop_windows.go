@@ -169,6 +169,7 @@ func runDesktop(env environment, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	startupProbe, setStartup := desktop.startupHooks(startup)
 	hooks := app.Hooks{
 		Copy: func(text string) error { return mygo.Clipboard.Write(transfer.TextData(text)) },
 		ChooseDirectory: func() (string, error) {
@@ -180,16 +181,8 @@ func runDesktop(env environment, stdout, stderr io.Writer) error {
 		},
 		OpenDirectory: mygo.Shell.OpenPath,
 		OpenURL:       mygo.Shell.OpenExternal,
-		Startup: func() bool {
-			enabled, err := startup.Enabled(context.Background())
-			desktop.reportStartup(err)
-			return enabled
-		},
-		SetStartup: func(enabled bool) error {
-			// 测试 RunStore 只写独立子树，不会被 Windows 当成真实自启入口执行。
-			_, err := startup.SetEnabled(context.Background(), enabled)
-			return err
-		},
+		Startup:       startupProbe,
+		SetStartup:    setStartup,
 		Theme: func(theme string) {
 			desktop.dispatch.post(func() { mygo.Theme.SetSource(mygo.ThemeSource(theme)) })
 		},
@@ -376,14 +369,25 @@ func (desktop *desktop) show() {
 	}
 }
 
-// reportStartup 只上报真正的自启故障：非安装路径的构建本来就不拥有已安装版的自启项，
-// 归属未确认是预期状态，报出来只会让开发版一启动就挂一条无法处理的错误。
-func (desktop *desktop) reportStartup(err error) {
-	if err != nil && (desktop.env.installed || !errors.Is(err, lifecycle.ErrNotOwned)) {
-		desktop.report(err)
+// startupHooks 只给真正拥有自启项的构建接上自启读写：安装版和隔离测试。
+// 开发版（go run 的临时 exe）读不到、也不该改已安装版的自启项；不接钩子后保存设置不会去动注册表，
+// 也不会把已安装版的自启项当成错误报出来。
+func (desktop *desktop) startupHooks(startup *lifecycle.RunManager) (func() bool, func(bool) error) {
+	if !desktop.env.installed && !desktop.env.testing() {
+		return nil, nil
 	}
+	return func() bool {
+			enabled, err := startup.Enabled(context.Background())
+			if err != nil {
+				desktop.report(err)
+			}
+			return enabled
+		}, func(enabled bool) error {
+			// 测试 RunStore 只写独立子树，不会被 Windows 当成真实自启入口执行。
+			_, err := startup.SetEnabled(context.Background(), enabled)
+			return err
+		}
 }
-
 func (desktop *desktop) report(err error) {
 	if err == nil {
 		return
