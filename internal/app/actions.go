@@ -141,6 +141,8 @@ func (controller *Controller) saveSettings(ctx context.Context, settings Setting
 	}
 	if settings.DesktopSwitch != previous.Settings.DesktopSwitch {
 		controller.syncDesktopHook()
+	} else if settings.DesktopSwitchHint != previous.Settings.DesktopSwitchHint {
+		controller.setDesktopHint()
 	}
 	return nil
 }

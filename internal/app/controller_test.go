@@ -227,6 +227,28 @@ func TestCorruptedFallbackCannotEnableInvalidSchedule(t *testing.T) {
 		t.Fatal("invalid fallback activated schedule", configuration, err)
 	}
 }
+func TestDesktopSwitchHintDefaultsOn(t *testing.T) {
+	root := t.TempDir()
+	if err := saveConfig(root, defaultConfig(root)); err != nil {
+		t.Fatal(err)
+	}
+	filename := filepath.Join(root, "settings.json")
+	data, err := os.ReadFile(filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 旧版本存下的配置没有这个字段，加载后应保持默认开。
+	if err := os.WriteFile(filename, []byte(strings.Replace(string(data), `"DesktopSwitchHint": true,`, "", 1)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := loadConfig(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !loaded.Settings.DesktopSwitchHint {
+		t.Fatal("config without the field must keep the trigger zone band on")
+	}
+}
 
 func TestProxyDistinguishesMissingUpdateSourceFromConnectionFailure(t *testing.T) {
 	origin := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {

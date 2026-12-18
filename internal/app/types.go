@@ -79,6 +79,7 @@ type Settings struct {
 	ProxyMode, ProxyURL, ProxyUsername, ProxyPassword string
 	AutoCheck, AutoDownload                           bool
 	DesktopSwitch                                     bool
+	DesktopSwitchHint                                 bool
 }
 
 type Update struct {

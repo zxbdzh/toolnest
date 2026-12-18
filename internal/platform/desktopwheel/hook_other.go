@@ -10,3 +10,5 @@ type Hook struct{}
 func Start() (*Hook, error)       { return nil, errors.New("桌面切换只在 Windows 上可用") }
 func (*Hook) Stop()               {}
 func (*Hook) LoopAvailable() bool { return false }
+
+func (*Hook) SetHint(bool) {}

@@ -96,6 +96,7 @@ type Hook struct {
 	done   chan struct{}
 	thread uint32
 	loop   atomic.Bool
+	band   *band
 }
 
 // Start 在独立线程安装低级鼠标钩子。MyGo 占用主线程，钩子不能装在主线程。
@@ -108,6 +109,10 @@ func Start() (*Hook, error) {
 	}
 	desktops, current := readDesktops()
 	hook.loop.Store(LoopAvailable(desktops, current))
+
+	hook.band = &band{ready: make(chan struct{}), stopped: make(chan struct{})}
+	go hook.band.run()
+	<-hook.band.ready
 	go hook.worker()
 	return hook, nil
 }
@@ -116,11 +121,19 @@ func Start() (*Hook, error) {
 func (hook *Hook) Stop() {
 	postThreadMessage.Call(uintptr(hook.thread), wmQuit, 0, 0)
 	<-hook.done
+	postThreadMessage.Call(uintptr(hook.band.thread), wmQuit, 0, 0)
+	<-hook.band.stopped
 }
 
 // LoopAvailable 报告最近一次读取是否拿到了可循环的桌面列表。
 func (hook *Hook) LoopAvailable() bool { return hook.loop.Load() }
 
+// SetHint 开关触发区光带；关掉后光带淡出，滚轮切换不受影响。
+func (hook *Hook) SetHint(on bool) {
+	if hook != nil && hook.band != nil {
+		hook.band.hint.Store(on)
+	}
+}
 func (hook *Hook) run(ready chan<- error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -178,6 +191,8 @@ func (hook *Hook) worker() {
 			return
 		case delta := <-hook.events:
 			desktops, current := readDesktops()
+
+			hook.band.activeAt.Store(time.Now().UnixNano())
 			hook.loop.Store(LoopAvailable(desktops, current))
 			presses := Decide(delta, time.Since(last), desktops, current)
 			if presses == 0 {
@@ -204,18 +219,25 @@ func readDesktops() (desktops, current []byte) {
 }
 
 // inZone 判断光标是否在所在屏幕顶部 ZoneHeight 像素内。
+// inZone 判断光标是否在所在屏幕顶部 ZoneHeight 像素内。
 func inZone(cursor point) bool {
+	info, ok := monitorAt(cursor)
+	return ok && cursor.Y-info.Monitor.Top < ZoneHeight
+}
+
+// monitorAt 返回光标所在屏幕的信息；取不到时 ok 为 false。
+func monitorAt(cursor point) (monitorInfo, bool) {
 	packed := uintptr(uint32(cursor.X)) | uintptr(uint32(cursor.Y))<<32
 	monitor, _, _ := monitorFromPoint.Call(packed, monitorDefaultToNearest)
 	if monitor == 0 {
-		return false
+		return monitorInfo{}, false
 	}
 	var info monitorInfo
 	info.Size = uint32(unsafe.Sizeof(info))
 	if ok, _, _ := getMonitorInfo.Call(monitor, uintptr(unsafe.Pointer(&info))); ok == 0 {
-		return false
+		return monitorInfo{}, false
 	}
-	return cursor.Y-info.Monitor.Top < ZoneHeight
+	return info, true
 }
 
 // sendDesktopKey 模拟一次 Ctrl+Win+→（right）或 Ctrl+Win+←。

@@ -2,6 +2,7 @@ package desktopwheel
 
 import (
 	"bytes"
+	"math"
 	"testing"
 	"time"
 )
@@ -48,6 +49,47 @@ func TestLoopAvailable(t *testing.T) {
 	} {
 		if got := LoopAvailable(test.desktops, test.current); got != test.want {
 			t.Errorf("%s: 得到 %v，应为 %v", test.name, got, test.want)
+		}
+	}
+}
+
+func TestBandVisible(t *testing.T) {
+	clear := BandState{Hint: true, InZone: true}
+	for _, test := range []struct {
+		name  string
+		state BandState
+		want  bool
+	}{
+		{"刚进入触发区", clear, true},
+		{"提示开关关闭", BandState{InZone: true}, false},
+		{"不在触发区", BandState{Hint: true}, false},
+		{"按住鼠标键", BandState{Hint: true, InZone: true, Button: true}, false},
+		{"全屏或管理员窗口", BandState{Hint: true, InZone: true, Blocked: true}, false},
+		{"停住未满 2 秒", BandState{Hint: true, InZone: true, Idle: BandIdle - time.Millisecond}, true},
+		{"停住满 2 秒", BandState{Hint: true, InZone: true, Idle: BandIdle}, false},
+	} {
+		if got := BandVisible(test.state); got != test.want {
+			t.Errorf("%s: 得到 %v，应为 %v", test.name, got, test.want)
+		}
+	}
+}
+
+func TestBandAlpha(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		from    float64
+		want    bool
+		elapsed time.Duration
+		expect  float64
+	}{
+		{"淡入到一半", 0, true, bandFadeIn / 2, 0.5},
+		{"淡入完成", 0, true, bandFadeIn, 1},
+		{"淡出到一半", 1, false, bandFadeOut / 2, 0.5},
+		{"淡出完成", 1, false, bandFadeOut, 0},
+		{"淡出途中重新进入", 0.5, true, bandFadeIn / 2, 0.75},
+	} {
+		if got := BandAlpha(test.from, test.want, test.elapsed); math.Abs(got-test.expect) > 1e-9 {
+			t.Errorf("%s: 得到 %v，应为 %v", test.name, got, test.expect)
 		}
 	}
 }

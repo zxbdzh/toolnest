@@ -20,7 +20,7 @@ type config struct {
 func defaultConfig(root string) config {
 	return config{Version: 1, Settings: Settings{
 		Theme: "system", TextSize: "standard", CloseBehavior: "ask", StartInTray: true, SnapshotDir: filepath.Join(root, "snapshots"),
-		ScheduleMode: "interval", IntervalHours: 6, DailyHour: 9, ProxyMode: "system", AutoCheck: true, AutoDownload: true,
+		ScheduleMode: "interval", IntervalHours: 6, DailyHour: 9, ProxyMode: "system", AutoCheck: true, AutoDownload: true, DesktopSwitchHint: true,
 	}, Schedule: core.Schedule{Mode: "interval", Hours: 6, Hour: 9}}
 }
 

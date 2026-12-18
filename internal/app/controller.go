@@ -542,4 +542,14 @@ func (controller *Controller) syncDesktopHook() {
 		return
 	}
 	controller.desktopHook = hook
+
+	hook.SetHint(controller.config.Settings.DesktopSwitchHint)
+}
+
+// setDesktopHint 把提示开关同步给正在运行的钩子；钩子没开时什么都不做。
+func (controller *Controller) setDesktopHint() {
+	controller.mu.RLock()
+	hook, hint := controller.desktopHook, controller.config.Settings.DesktopSwitchHint
+	controller.mu.RUnlock()
+	hook.SetHint(hint)
 }

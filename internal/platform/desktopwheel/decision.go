@@ -11,9 +11,29 @@ const (
 	ZoneHeight = 8
 	// Cooldown 是两次切换之间的最短间隔，避免一次滚动连切多个桌面。
 	Cooldown = 300 * time.Millisecond
+
+	// BandIdle 是光标在触发区内停住多久后光带隐去。
+	BandIdle = 2 * time.Second
+	// 光带淡入、淡出时长。
+	bandFadeIn  = 120 * time.Millisecond
+	bandFadeOut = 200 * time.Millisecond
 	// guidSize 是注册表里每个虚拟桌面标识的字节数。
 	guidSize = 16
 )
+
+// BandState 是一次轮询得到的光带输入。
+type BandState struct {
+	Hint    bool          // 提示开关打开
+	InZone  bool          // 光标在所在屏幕顶部触发区内
+	Button  bool          // 有鼠标键按住
+	Blocked bool          // 前台窗口盖满光标所在屏幕，或属于管理员进程
+	Idle    time.Duration // 光标在触发区内没有移动也没有滚动的时长
+}
+
+// BandVisible 判断光带此刻是否应该显示。
+func BandVisible(state BandState) bool {
+	return state.Hint && state.InZone && !state.Button && !state.Blocked && state.Idle < BandIdle
+}
 
 // Decide 根据一次滚轮事件算出要模拟的 Ctrl+Win+→ 次数：正数向右（下一个桌面），负数向左（上一个桌面），0 表示不切换。
 // desktops 与 current 是注册表 VirtualDesktopIDs 和 CurrentVirtualDesktop 的原始字节；读不到时只走一步，到头停住。
@@ -56,4 +76,22 @@ func desktopIndex(desktops, current []byte) (int, int) {
 		}
 	}
 	return -1, count
+}
+
+// BandAlpha 按淡入淡出时长算出光带当前不透明度（0–1）。want 是目标状态，from 是这次变化开始时的不透明度，
+// 所以淡出途中重新进入触发区不会跳变。
+func BandAlpha(from float64, want bool, elapsed time.Duration) float64 {
+	duration := bandFadeOut
+	target := 0.0
+	if want {
+		duration, target = bandFadeIn, 1
+	}
+	progress := float64(elapsed) / float64(duration)
+	if progress >= 1 {
+		return target
+	}
+	if progress < 0 {
+		progress = 0
+	}
+	return from + (target-from)*progress
 }
