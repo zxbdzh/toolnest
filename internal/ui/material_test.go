@@ -72,7 +72,7 @@ func TestSnapshotSelectionKeepsFullThemeAndAccessibleControls(t *testing.T) {
 	}
 }
 
-func TestFrostedMaterialSamplesBackdropAndHonorsAccessibility(t *testing.T) {
+func TestGlassMaterialSamplesBackdropAndHonorsAccessibility(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, preferences := range []native.Preferences{{}, {ReduceTransparency: true}, {HighContrast: true}, {ReduceTransparency: true, HighContrast: true}} {
 			render := func(background native.Color) color.RGBA {
@@ -84,60 +84,76 @@ func TestFrostedMaterialSamplesBackdropAndHonorsAccessibility(t *testing.T) {
 					theme := refinedTheme(source)
 					context.SetTheme(&theme)
 					context.Root().Background(background)
-					frostedSurface(context, native.Box(context).Fill(), false)
+					glassSurface(native.Box(context).Fill(), 0)
 				}, 240, 120, native.TesterOptions{Dark: dark, Preferences: preferences})
 				return tester.Image().RGBAAt(120, 60)
 			}
 			blue, warm := render(native.Hex("#335c88")), render(native.Hex("#88664c"))
-			if preferences.HighContrast {
+			if preferences.ReduceTransparency {
 				if blue != warm || blue.A != 255 {
-					t.Fatalf("accessibility fallback depends on backdrop: dark=%v preferences=%+v", dark, preferences)
+					t.Fatalf("reduce transparency fallback depends on backdrop: dark=%v preferences=%+v", dark, preferences)
 				}
 			} else if blue == warm {
-				t.Fatalf("frosted surface stopped sampling its actual backdrop: dark=%v", dark)
+				t.Fatalf("glass stopped sampling its actual backdrop: dark=%v", dark)
 			}
 		}
 	}
 }
 
-func TestWindowsTransparencySwitchDoesNotChangeApplicationGlass(t *testing.T) {
+func TestReducedTransparencyMakesGlassOpaque(t *testing.T) {
 	for _, dark := range []bool{false, true} {
+		source := native.LightTheme()
+		if dark {
+			source = native.DarkTheme()
+		}
+		theme := refinedTheme(source)
 		render := func(reduceTransparency bool) color.RGBA {
 			controller := New(fixture())
 			tester := native.NewTesterWith(controller.render, 1180, 780, native.TesterOptions{
 				Dark: dark, Preferences: native.Preferences{ReduceTransparency: reduceTransparency},
 			})
-			return tester.Image().RGBAAt(110, 190)
+			item, exists := tester.Find("快照")
+			if !exists {
+				t.Fatal("sidebar item missing")
+			}
+			// 取导航项下方的空隙，只比较玻璃本身，不碰选中底和文字。
+			return tester.Image().RGBAAt(int(item.X+item.W/2), int(item.Y+item.H+3))
 		}
-		if enabled, disabled := render(false), render(true); enabled != disabled {
-			t.Fatalf("Windows transparency setting changed app glass: dark=%v on=%v off=%v", dark, enabled, disabled)
+		glassy, opaque := render(false), render(true)
+		if opaque != (color.RGBA{R: theme.Surface.R, G: theme.Surface.G, B: theme.Surface.B, A: 255}) {
+			t.Fatalf("reduce transparency did not fall back to the opaque surface: dark=%v got=%v want=%v", dark, opaque, theme.Surface)
+		}
+		if glassy == opaque {
+			t.Fatalf("glass over the ambient backdrop is indistinguishable from the opaque fallback: dark=%v", dark)
 		}
 	}
 }
 
-func TestApplicationFrostActuallyBlursContent(t *testing.T) {
-	render := func(reduceTransparency bool) color.RGBA {
+func TestGlassActuallyBlursContent(t *testing.T) {
+	render := func(paint func(painter *native.Painter)) color.RGBA {
 		tester := native.NewTesterWith(func(context *native.Context) {
 			theme := refinedTheme(native.LightTheme())
 			context.SetTheme(&theme)
-			native.Row(context).Fill().Draw(func(painter *native.Painter, bounds native.Rect) {
-				painter.Fill(native.Rect{X: 0, Y: 0, W: 120, H: 120}, native.Hex("#ffffff"), 0)
-				painter.Fill(native.Rect{X: 120, Y: 0, W: 120, H: 120}, native.Hex("#000000"), 0)
-			}).Children(func() {
-				native.Box(context).Fill().Material(frostMaterial{tint: native.Transparent})
+			native.Row(context).Fill().Draw(func(painter *native.Painter, bounds native.Rect) { paint(painter) }).Children(func() {
+				glassSurface(native.Box(context).Fill(), 0)
 			})
-		}, 240, 120, native.TesterOptions{Preferences: native.Preferences{ReduceTransparency: reduceTransparency}})
+		}, 240, 120, native.TesterOptions{})
 		return tester.Image().RGBAAt(119, 60)
 	}
-	for _, reduceTransparency := range []bool{false, true} {
-		color := render(reduceTransparency)
-		if color.R < 80 || color.R > 190 || color.A != 255 {
-			t.Fatalf("expected mixed edge pixels from actual blur, got %v with system transparency off=%v", color, reduceTransparency)
-		}
+	solid := func(c native.Color) func(*native.Painter) {
+		return func(painter *native.Painter) { painter.Fill(native.Rect{X: 0, Y: 0, W: 240, H: 120}, c, 0) }
+	}
+	edge := render(func(painter *native.Painter) {
+		painter.Fill(native.Rect{X: 0, Y: 0, W: 120, H: 120}, native.Hex("#ffffff"), 0)
+		painter.Fill(native.Rect{X: 120, Y: 0, W: 120, H: 120}, native.Hex("#000000"), 0)
+	})
+	white, black := render(solid(native.Hex("#ffffff"))), render(solid(native.Hex("#000000")))
+	if edge == white || edge == black {
+		t.Fatalf("glass did not blur its backdrop at the edge: edge=%v white=%v black=%v", edge, white, black)
 	}
 }
 
-func TestFrostedShellKeepsNavigationAndActionsClickable(t *testing.T) {
+func TestGlassShellKeepsNavigationAndActionsClickable(t *testing.T) {
 	for _, width := range []int{620, 1180} {
 		for _, preferences := range []native.Preferences{{}, {ReduceMotion: true}, {ReduceTransparency: true}, {HighContrast: true}} {
 			controller := New(fixture())

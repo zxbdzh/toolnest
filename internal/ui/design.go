@@ -6,6 +6,7 @@ import (
 
 	"toolnest/internal/app"
 
+	"github.com/egoist/mygo/plugins/glass"
 	native "github.com/egoist/mygo/ui"
 )
 
@@ -51,7 +52,7 @@ func panelColor(theme *native.Theme) native.Color {
 	return native.Hex("#ffffff")
 }
 
-// 实底色只用于表格与减少透明度回退；工作面本身由磨砂材质承载。
+// 实底色用于表格与卡片；导航和浮层由玻璃材质承载。
 func contentColor(theme *native.Theme) native.Color {
 	if theme.Dark {
 		return native.Hex("#242528")
@@ -59,18 +60,9 @@ func contentColor(theme *native.Theme) native.Color {
 	return native.Hex("#fbfbfc")
 }
 
-func frostedSurface(context *native.Context, element native.Element, weak bool) native.Element {
-	tint, rim := native.Hex("#ffffff").Alpha(0.62), native.Hex("#ffffff").Alpha(0.62)
-	if context.Theme().Dark {
-		tint, rim = native.Hex("#202832").Alpha(0.74), native.Hex("#ffffff").Alpha(0.09)
-	}
-	if context.Preferences().HighContrast {
-		rim = context.Theme().Border
-	}
-	return element.Material(frostMaterial{tint: tint, weak: weak}).
-		Border(1, rim).TextColor(context.Theme().Text).
-		Shadow(0, 5, 18, -6, native.Hex("#152a49").Alpha(0.12)).
-		InsetShadow(0, 1, 0, 0, native.Hex("#ffffff").Alpha(0.18))
+// 玻璃只用于导航和浮层；官方材质自带弧形折射边、发丝亮边和减少透明度回退。
+func glassSurface(element native.Element, radius float32) native.Element {
+	return element.Radius(radius).Material(glass.Glass{})
 }
 
 func ambientBackdrop(context *native.Context) {
@@ -88,7 +80,7 @@ func ambientBackdrop(context *native.Context) {
 	if context.Theme().Dark {
 		blue, pearl = native.Hex("#425e7f").Alpha(0.45), native.Hex("#66536d").Alpha(0.36)
 	}
-	// 静态环境色场只负责让磨砂有东西可透，不运行背景动画，也不采集用户桌面。
+	// 静态环境色场只负责让玻璃有东西可透，不运行背景动画，也不采集用户桌面。
 	// 负层级必须显式指定，否则绝对背景会挡住点击与内容。
 	native.Box(context.Key("ambient-blue")).Absolute().Left(0).Top(0).Right(0).Bottom(0).ZIndex(-1).
 		RadialGradient(native.RadialGradient{Center: native.Point{X: 0.12, Y: 0.15}, Radius: max(width, height) * 0.72,
@@ -100,36 +92,6 @@ func ambientBackdrop(context *native.Context) {
 
 func mistLink(theme *native.Theme) native.Color {
 	return theme.Accent
-}
-
-// 顶栏和底栏沿用工作面的磨砂，不叠第二次模糊；辅助功能回退保持实底。
-func chromeSurface(context *native.Context, element native.Element) native.Element {
-	theme := context.Theme()
-	element.BorderColor(theme.Border.Alpha(0.3)).TextColor(theme.Text)
-	if context.Preferences().HighContrast {
-		return element.Background(contentColor(theme))
-	}
-	return element.Background(native.Transparent)
-}
-
-func sidebarSurface(context *native.Context, element native.Element) native.Element {
-	return frostedSurface(context, element.Radius(22), true)
-}
-
-// 对话框单独采样页面，正文分组不再重复执行大面积模糊。
-func floatingSurface(context *native.Context, element native.Element) native.Element {
-	theme := context.Theme()
-	element.Radius(14).Border(1, theme.Border.Alpha(0.7)).TextColor(theme.Text).
-		Shadow(0, 14, 40, -9, native.Hex("#101725").Alpha(0.24)).
-		InsetShadow(0, 1, 0, 0, native.Hex("#ffffff").Alpha(0.35))
-	if context.Preferences().HighContrast {
-		return element.Background(panelColor(theme))
-	}
-	tint := native.Hex("#ffffff").Alpha(0.78)
-	if theme.Dark {
-		tint = native.Hex("#202832").Alpha(0.86)
-	}
-	return element.Material(frostMaterial{tint: tint})
 }
 
 func inputColor(theme *native.Theme) native.Color {
@@ -177,9 +139,9 @@ func contentInset(width float32) float32 {
 func noticePanel(context *native.Context, key string) native.Element {
 	width, _ := context.Size()
 	inset := contentInset(width - sidebarWidth(width))
-	// 反馈条沿用工作面，不在正文里再插一张不透明卡片。
-	return chromeSurface(context, native.Column(context.Key(key)).Margin(0, inset, 6, inset).
-		Padding(4, 12).Gap(3).BorderWidth(0, 0, 1, 0)).
+	// 反馈条是浮层：与工具栏对齐的玻璃胶囊，不在正文里再插一张实底卡片。
+	return glassSurface(native.Column(context.Key(key)).Margin(8, 12, 0, 0).
+		Padding(8, inset).Gap(3), 18).
 		Transition(motionTransition(context))
 }
 

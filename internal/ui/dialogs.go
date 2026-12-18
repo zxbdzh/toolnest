@@ -62,7 +62,8 @@ func (controller *Controller) dialogs(context *native.Context) {
 	kind := controller.modal
 	dialog := native.DialogBase(context.Key("dialog-"+kind), &controller.modalOpen, func(backdrop, panel native.Element) {
 		backdrop.Background(native.RGBA(0, 0, 0, 0.3))
-		floatingSurface(context, panel.Width(min(840, width-32)).MaxHeight(height-32).Padding(14, 18).Gap(8)).
+		glassSurface(panel.Width(min(840, width-32)).MaxHeight(height-32).Padding(14, 18).Gap(8), 14).
+			Shadow(0, 14, 40, -9, native.Hex("#101725").Alpha(0.24)).
 			Transition(motionTransition(context))
 		switch kind {
 		case "restore":

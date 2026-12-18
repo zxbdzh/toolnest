@@ -111,7 +111,7 @@ func TestSharedSegmentedControlsAcrossPagesAndScale(t *testing.T) {
 			actions.state.Settings.TextSize = scenario.size
 			controller := New(actions)
 			controller.ShowSettings()
-			// 几何矩阵用实底和即时反馈检查，不在每个尺寸重复跑整面 CPU 磨砂；真实材质另有像素回归和截图。
+			// 几何矩阵用高对比和即时反馈检查；玻璃材质另有像素回归和截图。
 			tester := native.NewTesterWith(controller.render, scenario.width, scenario.height, native.TesterOptions{
 				Dark: scenario.dark, Preferences: native.Preferences{HighContrast: true, ReduceMotion: true},
 			})

@@ -13,7 +13,7 @@ import (
 func (controller *Controller) homePage(context *native.Context, width float32) {
 	native.Scroll(context.Key("home-scroll")).Grow(1).MinHeight(0).Children(func() {
 		native.Column(context.Key("home-content")).FillWidth().MaxWidth(1280).AlignSelf(native.Center).
-			Padding(4, contentInset(width), 16, contentInset(width)).Gap(16).Children(func() {
+			Padding(8, contentInset(width), 16, contentInset(width)).Gap(16).Children(func() {
 			controller.homeProtection(context)
 			// 每列在所属分支里直接构建；提前复用 Element 会挂到错误父节点，
 			// 使活动栏覆盖快照列表。主列有弹性宽度，右侧只承接辅助信息。

@@ -15,11 +15,11 @@ func sidebarWidth(width float32) float32 {
 
 func (controller *Controller) sidebar(context *native.Context, width float32) {
 	theme := context.Theme()
-	// 导航只包裹实际入口，不再把空白撑成一整条后台侧栏。
-	sidebar := native.Column(context.Key("sidebar")).Width(sidebarWidth(width)-24).
-		Margin(12).Gap(14).Padding(12, 0, 4, 0)
-	sidebar.Children(func() {
-		native.Row(context).Height(40).Gap(9).Padding(0, 12).Margin(0, 0, 10, 0).DragWindow().Children(func() {
+	// 一块只包实际入口的玻璃卡：主导航与设置、更新分两段，选中底在两段之间连续滑移。
+	card := glassSurface(native.Column(context.Key("sidebar")).Width(sidebarWidth(width)-24).
+		Margin(12).Gap(6).Padding(8).AlignSelf(native.Start), 22)
+	card.Children(func() {
+		native.Row(context).Height(40).Gap(9).Padding(0, 12).Margin(0, 0, 4, 0).DragWindow().Children(func() {
 			native.Row(context).Width(28).Height(28).Radius(9).AlignItems(native.Center).Justify(native.Center).
 				Gradient(native.Hex("#7b8da2"), native.Hex("#53677d"), 155).
 				InsetShadow(0, 1, 0, 0, native.Hex("#ffffff").Alpha(0.32)).Children(func() {
@@ -27,71 +27,66 @@ func (controller *Controller) sidebar(context *native.Context, width float32) {
 			})
 			native.Text(context, "ToolNest").FontSize(sectionSize(context)).FontWeight(500)
 		})
-		selectedPage := -1
-		if controller.page == "home" {
-			selectedPage = 0
-		} else if controller.page == "path" {
-			selectedPage = controller.tab + 1
-		}
-		navigationDock(context, "navigation-dock", selectedPage).Children(func() {
-			for _, item := range []struct {
-				label, page string
-				tab         int
-				icon        *native.SVG
-			}{
-				{"概览", "home", 0, homeIcon},
-				{"PATH 保护", "path", 0, shieldIcon},
-				{"快照", "path", 1, archiveIcon},
-				{"自动备份", "path", 2, backupIcon},
-				{"活动记录", "path", 3, recordsIcon},
-			} {
-				selected := controller.page == item.page && (item.page == "home" || controller.tab == item.tab)
-				if navigationItem(context, item.label, item.icon, selected).Clicked() {
-					controller.page, controller.tab = item.page, item.tab
-				}
-			}
-		})
-		native.Spacer(context)
 		if controller.view.Isolated {
-			native.Text(context, "隔离测试 · 合成数据").FontSize(detailSize(context)).TextColor(theme.Warning).Padding(8)
+			native.Text(context, "隔离测试 · 合成数据").FontSize(detailSize(context)).TextColor(theme.Warning).Padding(0, 12, 2, 12)
 		}
-		selectedUtility := -1
+		var items []native.Element
+		active := -1
+		for _, item := range []struct {
+			label, page string
+			tab         int
+			icon        *native.SVG
+		}{
+			{"概览", "home", 0, homeIcon},
+			{"PATH 保护", "path", 0, shieldIcon},
+			{"快照", "path", 1, archiveIcon},
+			{"自动备份", "path", 2, backupIcon},
+			{"活动记录", "path", 3, recordsIcon},
+		} {
+			selected := controller.page == item.page && (item.page == "home" || controller.tab == item.tab)
+			button := navigationItem(context, item.label, item.icon, selected)
+			items = append(items, button)
+			if selected {
+				active = len(items) - 1
+			}
+			if button.Clicked() {
+				controller.page, controller.tab = item.page, item.tab
+			}
+		}
+		native.Row(context).Height(1).Margin(5, 8).Background(theme.Border.Alpha(0.6))
+		settings := navigationItem(context, "应用设置", settingsIcon, controller.page == "settings" && controller.settingsSection != 4).Tooltip("应用设置 · Ctrl+,")
+		items = append(items, settings)
+		if settings.Clicked() {
+			controller.ShowSettings()
+		}
+		updates := navigationItem(context, "关于与更新", updateIcon, controller.page == "settings" && controller.settingsSection == 4)
+		items = append(items, updates)
+		if updates.Clicked() {
+			controller.ShowUpdates()
+		}
 		if controller.page == "settings" {
-			selectedUtility = 0
-			if controller.settingsSection == 4 {
-				selectedUtility = 1
+			active = len(items) - 1
+			if controller.settingsSection != 4 {
+				active = len(items) - 2
 			}
 		}
-		navigationDock(context, "utility-dock", selectedUtility).Children(func() {
-			if navigationItem(context, "应用设置", settingsIcon, controller.page == "settings" && controller.settingsSection != 4).Tooltip("应用设置 · Ctrl+,").Clicked() {
-				controller.ShowSettings()
-			}
-			if navigationItem(context, "关于与更新", updateIcon, controller.page == "settings" && controller.settingsSection == 4).Clicked() {
-				controller.ShowUpdates()
-			}
-		})
 		native.Text(context, "v"+controller.view.Version).FontSize(detailSize(context)).TextColor(theme.TextMuted).Padding(6, 8, 2, 8).SingleLine()
-	})
-}
-
-func navigationDock(context *native.Context, key string, selected int) native.Element {
-	theme := context.Theme()
-	dock := sidebarSurface(context, native.Column(context.Key(key)).FillWidth().Gap(6).Padding(8))
-	position := dock.AnimateTo("active-position", float32(max(0, selected)), native.Animation{Spring: native.SpringOptions{Duration: 240 * time.Millisecond}})
-	visible := float32(0)
-	if selected >= 0 {
-		visible = 1
-	}
-	opacity := dock.AnimateTo("active-opacity", visible, native.Animation{Duration: 150 * time.Millisecond})
-	// 一个连续滑移的选中底承接页面切换，子按钮只处理命中与文本，不重复画七个背景。
-	return dock.Draw(func(painter *native.Painter, bounds native.Rect) {
-		pill := native.Rect{X: bounds.X + 8, Y: bounds.Y + 8 + position*46, W: bounds.W - 16, H: 40}
-		fill, edge := native.Hex("#ffffff").Alpha(0.7*opacity), native.Hex("#ffffff").Alpha(0.58*opacity)
-		if theme.Dark {
-			fill, edge = native.Hex("#a4b7cd").Alpha(0.18*opacity), native.Hex("#ffffff").Alpha(0.1*opacity)
-		}
-		painter.Fill(pill, fill, 15)
-		painter.Stroke(pill, edge, 15, 1)
+		// 一个连续滑移的选中底承接页面切换：矩形取当前项的实际布局，子按钮只处理命中与文本。
+		card.Draw(func(painter *native.Painter, bounds native.Rect) {
+			target, visible := float32(0), float32(0)
+			if active >= 0 {
+				target, visible = items[active].LayoutBounds().Y, 1
+			}
+			position := card.AnimateTo("active-position", target, native.Animation{Spring: native.SpringOptions{Duration: 240 * time.Millisecond}})
+			opacity := card.AnimateTo("active-opacity", visible, native.Animation{Duration: 150 * time.Millisecond})
+			fill, edge := native.Hex("#ffffff").Alpha(0.7*opacity), native.Hex("#ffffff").Alpha(0.58*opacity)
+			if theme.Dark {
+				fill, edge = native.Hex("#a4b7cd").Alpha(0.18*opacity), native.Hex("#ffffff").Alpha(0.1*opacity)
+			}
+			pill := native.Rect{X: bounds.X + 8, Y: position, W: bounds.W - 16, H: 40}
+			painter.Fill(pill, fill, 15)
+			painter.Stroke(pill, edge, 15, 1)
+		})
 	})
 }
 

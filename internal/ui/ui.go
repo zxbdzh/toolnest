@@ -212,11 +212,10 @@ func (controller *Controller) render(context *native.Context) {
 	contentWidth := width - sidebarWidth(width)
 	// 根背景由应用完整绘制，内部磨砂不再依赖系统是否允许透明窗口。
 	ambientBackdrop(context)
-	// 侧栏与工作面悬浮在同一环境底上；正文不再盖实底，否则毛玻璃只剩一圈装饰。
+	// 侧栏玻璃卡与工具栏胶囊悬浮在同一环境底上；正文直接放在窗口底上，不再盖整块工作面。
 	native.Row(context.Key("shell")).Fill().Gap(0).AlignItems(native.Stretch).Children(func() {
 		controller.sidebar(context, width)
-		frostedSurface(context, native.Column(context.Key("workspace")).Grow(1).MinWidth(0).MinHeight(0).
-			Margin(12, 12, 12, 0).Radius(20).Clip().Gap(0), false).Children(func() {
+		native.Column(context.Key("workspace")).Grow(1).MinWidth(0).MinHeight(0).Gap(0).Children(func() {
 			controller.topbar(context, contentWidth)
 			controller.feedback(context)
 			native.Column(context.Key("workspace-content")).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
@@ -224,7 +223,7 @@ func (controller *Controller) render(context *native.Context) {
 					controller.homePage(context, contentWidth)
 				} else {
 					// 非首页仍让内容区占满可用高度，长表格自行滚动；内部面板按内容或表格单独决定高度。
-					native.Column(context.Key(controller.page)).Grow(1).MinHeight(0).Padding(0, contentInset(contentWidth), 10, contentInset(contentWidth)).Gap(6).Children(func() {
+					native.Column(context.Key(controller.page)).Grow(1).MinHeight(0).Padding(12, contentInset(contentWidth), 12, contentInset(contentWidth)).Gap(6).Children(func() {
 						if controller.page == "settings" {
 							controller.settingsPage(context)
 							return
@@ -266,8 +265,9 @@ func (controller *Controller) renderTheme() *native.Theme {
 
 func (controller *Controller) topbar(context *native.Context, width float32) {
 	theme := context.Theme()
-	bar := chromeSurface(context, native.Row(context.Key("topbar")).Height(52).
-		Padding(8, contentInset(width)).Gap(8).AlignItems(native.Center).DragWindow())
+	// 工具栏是悬浮玻璃胶囊：标题、操作和窗口按钮都在胶囊里，四周留边。
+	bar := glassSurface(native.Row(context.Key("topbar")).Height(52).
+		Margin(12, 12, 0, 0).Padding(8, contentInset(width)).Gap(8).AlignItems(native.Center).DragWindow(), 26)
 	bar.Children(func() {
 		title := "PATH 保护"
 		if controller.tab == 1 {
@@ -352,8 +352,8 @@ func (controller *Controller) footer(context *native.Context) {
 		return
 	}
 	width, _ := context.Size()
-	chromeSurface(context, native.Row(context.Key("footer")).FillWidth().MinHeight(30).
-		Padding(3, contentInset(width-sidebarWidth(width))).Gap(6).Wrap().BorderWidth(1, 0, 0, 0)).Children(func() {
+	glassSurface(native.Row(context.Key("footer")).FillWidth().MinHeight(36).
+		Margin(0, 12, 12, 0).Padding(4, contentInset(width-sidebarWidth(width))).Gap(6).Wrap(), 20).Children(func() {
 		if status != "" {
 			native.Text(context, status).FontSize(detailSize(context)).TextColor(context.Theme().TextMuted).SingleLine().Grow(1).MinWidth(0).Role(native.RoleStatus)
 		} else if result && duplicateResultStatus && kind != "error" {

@@ -484,6 +484,8 @@ func TestNativeRenderReview(t *testing.T) {
 		{"snapshot-comparison", 1180, 780, false, "path", 1, 0},
 		{"snapshot-comparison-wide", 2048, 1114, false, "path", 1, 0},
 		{"schedule", 1180, 780, false, "path", 2, 0},
+		{"home-error", 1180, 780, false, "home", 0, 0},
+		{"home-result", 1180, 780, false, "home", 0, 0},
 	} {
 		actions := fixture()
 		// 预览图补齐几条只读合成数据，展示列表密度；测试夹具不接触用户真实 PATH。
@@ -501,6 +503,13 @@ func TestNativeRenderReview(t *testing.T) {
 		}
 		// 快照详情底部的执行记录必须有关联 ID，才能作为真实信息而不是夹具占位文案出现。
 		actions.state.Records[1].SnapshotID = "snapshot-2"
+		// 两张反馈预览分别展示错误浮层和结果底栏，确认玻璃胶囊在有状态时也成立。
+		if screen.name == "home-error" {
+			actions.state.Error = "读取 PATH 失败：注册表不可访问"
+		}
+		if screen.name == "home-result" {
+			actions.state.Result = app.OperationResult{ID: "result-1", Operation: "创建快照", Outcome: "success", Title: "快照已保存", Message: "已创建快照 snapshot-2", SnapshotID: "snapshot-2"}
+		}
 		// 三页交付截图展示安静的常态；操作反馈仅在状态栏提供入口，不在预览夹具里预置回执。
 		controller := New(actions)
 		controller.page, controller.tab, controller.settingsSection = screen.page, screen.tab, screen.settings
@@ -514,10 +523,10 @@ func TestNativeRenderReview(t *testing.T) {
 			controller.synchronize()
 			controller.draft.ProxyMode, controller.draft.ProxyURL = "custom", "http://127.0.0.1:7890"
 		}
-		// 与用户电脑一致地关闭 Windows 透明效果，仍须显示应用自己的磨砂。
+		// 预览按系统默认显示真实玻璃；减少透明度回退由材质像素回归覆盖。
 		// 深色预览从第一帧就以深色启动，避免截到浅深切换时的起始帧。
 		tester := native.NewTesterWith(controller.render, screen.width, screen.height,
-			native.TesterOptions{Dark: screen.dark, Preferences: native.Preferences{TextScale: 1, ReduceTransparency: true}})
+			native.TesterOptions{Dark: screen.dark, Preferences: native.Preferences{TextScale: 1}})
 		filename := filepath.Join(directory, screen.name+".png")
 		file, err := os.Create(filename)
 		if err != nil {
