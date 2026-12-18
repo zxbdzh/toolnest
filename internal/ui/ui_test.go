@@ -141,6 +141,44 @@ func TestNativeLayoutsAndTabs(t *testing.T) {
 	}
 }
 
+// 整页滚动下的三件事：自绘表头在表格上方并随表格横向移动、工具栏随滚动收窄、表头贴在胶囊下沿。
+func TestScrolledPageKeepsTableHeaderAndToolbarInStep(t *testing.T) {
+	// 条目多一些，页面才滚得到让表头贴上胶囊的位置。
+	actions := fixture()
+	for index := 4; index <= 12; index++ {
+		actions.state.User.Entries = append(actions.state.User.Entries, app.Entry{Index: index, Text: "C:\\Program Files\\ToolNest\\Long\\Path\\Entry"})
+	}
+	controller := New(actions)
+	controller.synchronize()
+	controller.page, controller.tab = "path", 0
+	tester := native.NewTester(controller.render, 900, 300)
+	tester.Frame()
+	search, _ := tester.Find("用户 PATH搜索")
+	head, _ := tester.Find("路径 · 只读")
+	row, _ := tester.Find("01")
+	if search.Y+search.H > head.Y || head.Y+head.H > row.Y {
+		t.Fatalf("search %.0f..%.0f, header %.0f..%.0f, row %.0f..%.0f: not stacked", search.Y, search.Y+search.H, head.Y, head.Y+head.H, row.Y, row.Y+row.H)
+	}
+	tester.Scroll(300, 250, 40, 0)
+	tester.Frame()
+	movedHead, _ := tester.Find("路径 · 只读")
+	movedRow, _ := tester.Find("01")
+	if head.X-movedHead.X != 40 || movedRow.W != 0 {
+		t.Fatalf("header %v and index %v did not follow the table sideways", movedHead, movedRow)
+	}
+	tester.Scroll(300, 150, 0, 1000)
+	tester.Frame()
+	if controller.pageScroll().Y <= 0 || toolbarHeight(controller.pageScroll().Y) != toolbarCompact {
+		t.Fatalf("page scroll %.0f did not compact the toolbar", controller.pageScroll().Y)
+	}
+	stuck, _ := tester.Find("路径 · 只读")
+	if stuck.Y < controller.pinTop() || stuck.Y > controller.pinTop()+12 {
+		t.Fatalf("header at %.1f, want just below the capsule at %.1f", stuck.Y, controller.pinTop())
+	}
+	if err := tester.Click("复制选中"); err != nil {
+		t.Fatalf("button in the scrolled page: %v", err)
+	}
+}
 func TestCopyUsesFullUnchangedPath(t *testing.T) {
 	actions := fixture()
 	controller := New(actions)

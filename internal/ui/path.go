@@ -9,6 +9,11 @@ import (
 	"toolnest/internal/app"
 )
 
+const (
+	snapshotRowHeight = float32(58)
+	snapshotRowMargin = float32(2)
+)
+
 func (controller *Controller) currentPage(context *native.Context, width float32) {
 	if width < 800 {
 		segmentedControl(context, "current-scope", &controller.narrowScope, "用户 PATH", "系统 PATH")
@@ -20,19 +25,20 @@ func (controller *Controller) currentPage(context *native.Context, width float32
 		return
 	}
 	native.SplitPercent(context.Key("current-split"), &controller.split, func() {
-		native.Column(context.Key("left-pane")).Fill().Padding(0, 12, 0, 0).Children(func() {
+		native.Column(context.Key("left-pane")).FillWidth().Padding(0, 12, 0, 0).Children(func() {
 			controller.pathPane(context, "current-user", "用户 PATH", controller.view.User, &controller.panes[0], &controller.pathLists[0])
 		})
 	}, func() {
-		native.Column(context.Key("right-pane")).Fill().Padding(0, 0, 0, 12).Children(func() {
+		native.Column(context.Key("right-pane")).FillWidth().Padding(0, 0, 0, 12).Children(func() {
 			controller.pathPane(context, "current-system", "系统 PATH", controller.view.System, &controller.panes[1], &controller.pathLists[1])
 		})
-	}).Grow(1).MinHeight(0).SplitReset(50)
+	}).SplitReset(50)
 }
 
 func (controller *Controller) pathPane(context *native.Context, key, title string, scope app.Scope, pane *pathPane, list *native.ListState) {
 	theme := context.Theme()
-	native.Column(context.Key(key)).Grow(1).MinWidth(0).MinHeight(0).Gap(5).Padding(0, 0).Children(func() {
+	top := controller.pinTop()
+	native.Column(context.Key(key)).FillWidth().MinWidth(0).Gap(5).Padding(0, 0).Children(func() {
 		native.Row(context).Gap(10).Children(func() {
 			icon := userScopeIcon
 			if strings.Contains(key, "system") {
@@ -66,7 +72,7 @@ func (controller *Controller) pathPane(context *native.Context, key, title strin
 			emptyState(context, heading, reason)
 		} else {
 			// 沿用原生 Table 的键盘、选中和横向滚动，不以手绘行替代可访问控件。
-			if dataTable(context, "entries", list, columns, len(entries), func(row, column int) {
+			if dataTable(context, "entries", list, columns, len(entries), top, tableRowHeight-10, func(row, column int) {
 				if column == 0 {
 					tableCellText(context, fmt.Sprintf("%02d", entries[row].Index), true, true)
 					return
@@ -102,18 +108,17 @@ func (controller *Controller) snapshotsPage(context *native.Context, width float
 			}
 		}
 	}
-	native.Column(context).FillWidth().Gap(6).Children(func() {
-		native.Row(context).FillWidth().Gap(10).AlignItems(native.Center).Children(func() {
-			native.Text(context, "快照库").FontSize(controlTextSize(context)).TextColor(context.Theme().TextMuted)
-			searchField(context, "snapshot-search", &controller.snapshotQuery, "搜索时间、来源或摘要", "搜索快照").Grow(1)
-			count := len(controller.selectedSnapshots())
-			if dangerButton(context, fmt.Sprintf("删除 (%d)", count), controlOptions{key: "delete-selected", label: fmt.Sprintf("删除选中 (%d)", count), disabled: count == 0 || controller.busy()}).Clicked() {
-				controller.deleteIDs = controller.selectedSnapshots()
-				controller.openModal("delete")
-			}
-		})
-		controller.snapshotToolbar(context, width)
+	// 搜索条随页面滚动；只有表头固定在胶囊下沿。
+	native.Row(context.Key("snapshot-search-bar")).FillWidth().Height(controlHeight).Gap(10).AlignItems(native.Center).Children(func() {
+		native.Text(context, "快照库").FontSize(controlTextSize(context)).TextColor(context.Theme().TextMuted)
+		searchField(context, "snapshot-search", &controller.snapshotQuery, "搜索时间、来源或摘要", "搜索快照").Grow(1)
+		count := len(controller.selectedSnapshots())
+		if dangerButton(context, fmt.Sprintf("删除 (%d)", count), controlOptions{key: "delete-selected", label: fmt.Sprintf("删除选中 (%d)", count), disabled: count == 0 || controller.busy()}).Clicked() {
+			controller.deleteIDs = controller.selectedSnapshots()
+			controller.openModal("delete")
+		}
 	})
+	controller.snapshotToolbar(context, width)
 	filtered := controller.filteredSnapshots()
 	list := func() { controller.snapshotRows(context, width, filtered) }
 	detail := func() { controller.snapshotDetail(context) }
@@ -122,19 +127,19 @@ func (controller *Controller) snapshotsPage(context *native.Context, width float
 			if secondaryButton(context, "返回快照列表", controlOptions{key: "snapshot-back"}).Clicked() {
 				controller.snapshotDetailOpen = false
 			}
-			native.Column(context.Key("snapshot-detail-narrow")).Grow(1).MinHeight(0).Children(detail)
+			native.Column(context.Key("snapshot-detail-narrow")).FillWidth().Children(detail)
 		} else {
-			native.Column(context.Key("snapshot-list-narrow")).Grow(1).MinHeight(0).Children(list)
+			native.Column(context.Key("snapshot-list-narrow")).FillWidth().Children(list)
 			if secondaryButton(context, "打开所选快照", controlOptions{key: "snapshot-open", disabled: controller.snapshotID == ""}).Clicked() {
 				controller.snapshotDetailOpen = true
 			}
 		}
 	} else {
 		native.SplitPercent(context.Key("snapshot-split"), &controller.snapshotSplit, func() {
-			native.Column(context).Fill().Padding(0, 10, 0, 0).Children(list)
+			native.Column(context).FillWidth().Padding(0, 10, 0, 0).Children(list)
 		}, func() {
-			native.Column(context).Fill().Padding(0, 0, 0, 8).Children(detail)
-		}).Grow(1).MinHeight(0).SplitReset(36)
+			native.Column(context).FillWidth().Padding(0, 0, 0, 8).Children(detail)
+		}).SplitReset(36)
 	}
 }
 
@@ -181,8 +186,9 @@ func (controller *Controller) selectedSnapshots() []string {
 
 func (controller *Controller) snapshotRows(context *native.Context, width float32, snapshots []app.Snapshot) {
 	theme := context.Theme()
-	// 外层按实际行数收口，剩余空间由真实统计字段行承接；行数多时表格继续自行滚动。
-	native.Column(context.Key("snapshot-list")).FillWidth().Grow(1).MinHeight(0).Gap(6).Padding(0, 0).Children(func() {
+	// 列表按实际行数展开，整页一起滚动；表头固定在胶囊下沿，行从它下面穿过。
+	top := controller.pinTop()
+	native.Column(context.Key("snapshot-list")).FillWidth().Gap(6).Padding(0, 0).Children(func() {
 		if len(snapshots) == 0 {
 			emptyState(context, "暂无匹配快照", "使用顶栏「立即备份」创建还原点。")
 			return
@@ -192,7 +198,8 @@ func (controller *Controller) snapshotRows(context *native.Context, width float3
 		controller.snapshotList.Label = func(row int) string { return snapshots[row].CreatedAt + " " + snapshots[row].Summary }
 		// 快照是主从浏览而非数据表。原生 List 保留虚拟化、方向键和 Enter；
 		// 列表行的实底由本页按钮统一绘制，不再被 Table 强制换成整块 Accent。
-		native.Row(context).Height(30).Padding(0, 12).Gap(8).AlignItems(native.Center).Children(func() {
+		native.Row(context.Key("snapshot-list-head")).FillWidth().Height(30).Padding(0, 12).Gap(8).AlignItems(native.Center).
+			Sticky().Top(top).Background(contentColor(theme)).Children(func() {
 			native.Text(context, "选择").Width(24).FontSize(detailSize(context)).TextColor(theme.TextMuted)
 			native.Text(context, "创建时间 / 内容").FontSize(detailSize(context)).TextColor(theme.TextMuted)
 		})
@@ -202,7 +209,7 @@ func (controller *Controller) snapshotRows(context *native.Context, width float3
 		listTheme.Accent, listTheme.InactiveAccent, listTheme.SurfaceHover = native.Transparent, native.Transparent, native.Transparent
 		listTheme.Background = native.Transparent
 		var table native.Element
-		native.Themed(context.Key("snapshot-list-surface"), &listTheme).Grow(1).MinHeight(0).FillWidth().Children(func() {
+		native.Themed(context.Key("snapshot-list-surface"), &listTheme).FillWidth().Children(func() {
 			table = native.List(context.Key("snapshots"), &controller.snapshotList, len(snapshots), func(row int) {
 				snapshot := snapshots[row]
 				selected := controller.snapshotSelected == row
@@ -210,8 +217,8 @@ func (controller *Controller) snapshotRows(context *native.Context, width float3
 				if selected {
 					background = selectionColor(theme)
 				}
-				line := native.Themed(context.Key("snapshot-row-"+snapshot.ID), theme).Row().FillWidth().Height(58).
-					Margin(2, 0).Padding(0, 10).Gap(8).Radius(11).AlignItems(native.Center).
+				line := native.Themed(context.Key("snapshot-row-"+snapshot.ID), theme).Row().FillWidth().Height(snapshotRowHeight).
+					Margin(snapshotRowMargin, 0).Padding(0, 10).Gap(8).Radius(11).AlignItems(native.Center).
 					Background(background).Transition(colorTransition(context))
 				line.Children(func() {
 					checked := controller.checked[snapshot.ID]
@@ -221,7 +228,7 @@ func (controller *Controller) snapshotRows(context *native.Context, width float3
 						controller.checked[snapshot.ID] = checked
 					}
 					button := native.ButtonBase(context.Key("view-"+snapshot.ID)).Label("查看快照 "+snapshot.ID).
-						Grow(1).MinWidth(0).Height(58).Padding(0, 0).Gap(10).AlignItems(native.Center).
+						Grow(1).MinWidth(0).Height(snapshotRowHeight).Padding(0, 0).Gap(10).AlignItems(native.Center).
 						Radius(7).Background(native.Transparent).TextColor(theme.Text).FocusRing(false).Transition(colorTransition(context))
 					if button.Hovered() && !selected {
 						button.Background(theme.SurfaceHover)
@@ -246,7 +253,8 @@ func (controller *Controller) snapshotRows(context *native.Context, width float3
 						controller.snapshotLists = [2]native.ListState{}
 					}
 				})
-			}).Grow(1).MinHeight(0).Padding(0, 5).Radius(panelRadius).Background(native.Transparent)
+				// 显式给高：原生列表在无高度约束时首帧按最小行高估算，放进整页滚动会先矮一截再跳变。
+			}).Height(float32(len(snapshots))*(snapshotRowHeight+2*snapshotRowMargin)).Padding(0, 5).Radius(panelRadius).Background(native.Transparent)
 		})
 		// 行内按钮负责鼠标查看，表格仍负责方向键、Enter 和可访问行选择。
 		if (table.Changed() || table.Submitted()) && controller.snapshotSelected >= 0 && controller.snapshotSelected < len(snapshots) {
@@ -271,8 +279,8 @@ func (controller *Controller) currentSnapshot() (app.Snapshot, bool) {
 
 func (controller *Controller) snapshotDetail(context *native.Context) {
 	theme := context.Theme()
-	native.Column(context.Key("snapshot-detail")).Fill().Padding(0, 0).Gap(8).Children(func() {
-		detailPanel := sectionPanel(context, "snapshot-detail-panel").Grow(1).MinHeight(0).FillWidth().Padding(12, 16).Gap(6).
+	native.Column(context.Key("snapshot-detail")).FillWidth().Padding(0, 0).Gap(8).Children(func() {
+		detailPanel := sectionPanel(context, "snapshot-detail-panel").FillWidth().Padding(12, 16).Gap(6).
 			Border(1, theme.Border.Alpha(0.35)).Background(panelColor(theme).Alpha(0.22)).Radius(panelRadius)
 		detailPanel.Children(func() {
 			snapshot, exists := controller.currentSnapshot()
@@ -370,7 +378,7 @@ func (controller *Controller) changesView(context *native.Context, changes []app
 		native.Text(context, "所选范围的可见内容没有差异；恢复安全校验以业务层原始数据为准。").FontSize(detailSize(context)).TextColor(context.Theme().TextMuted)
 	}
 	columns := []native.TableColumn{{Title: "范围 / 变化", Width: 150}, {Title: "之前", Width: 420}, {Title: "之后", Width: 420}}
-	dataTable(context, "changes", nil, columns, len(changes), func(row, column int) {
+	dataTable(context, "changes", nil, columns, len(changes), controller.pinTop(), tableRowHeight-12, func(row, column int) {
 		change := changes[row]
 		text := change.Scope + " · " + change.Kind
 		if column == 1 {
@@ -384,6 +392,7 @@ func (controller *Controller) changesView(context *native.Context, changes []app
 }
 
 func (controller *Controller) records(context *native.Context) {
+	top := controller.pinTop()
 	native.Row(context).FillWidth().Gap(12).Children(func() {
 		searchField(context, "record-search", &controller.recordQuery, "筛选记录", "搜索执行记录").Grow(1)
 	})
@@ -399,7 +408,7 @@ func (controller *Controller) records(context *native.Context) {
 		return
 	}
 	columns := []native.TableColumn{{Title: "时间", Width: 168}, {Title: "操作", Width: 100}, {Title: "触发", Width: 85}, {Title: "结果", Width: 100}, {Title: "说明", Width: 450}, {Title: "详情", Width: 64, Fixed: true}}
-	dataTable(context, "records", &controller.recordList, columns, len(records), func(row, column int) {
+	dataTable(context, "records", &controller.recordList, columns, len(records), top, max(tableRowHeight-10, 30), func(row, column int) {
 		record := records[row]
 		values := []string{displayTime(record.At), record.Operation, operationLabel(record.Trigger), operationLabel(record.Outcome), record.Message}
 		if column < len(values) {

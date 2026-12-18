@@ -87,34 +87,38 @@ func (controller *Controller) scheduleFields(context *native.Context, settings *
 }
 
 func (controller *Controller) schedulePage(context *native.Context) {
-	native.Scroll(context.Key("schedule-scroll")).Grow(1).MinHeight(0).Children(func() {
-		native.Column(context).FillWidth().MaxWidth(820).Gap(8).Children(func() {
-			sectionPanel(context, "schedule-editor").Padding(10, 14).Gap(6).Children(func() {
-				controller.scheduleFields(context, &controller.draft)
-			})
-			section(context, "当前计划")
-			// 展示已保存的状态，不把尚未提交的开关草稿当作正在运行的计划。
-			status, detail := scheduleSummary(controller.view)
-			native.Text(context, status).FontSize(sectionSize(context)).FontWeight(600)
-			native.Text(context, detail).FontSize(controlTextSize(context)).TextColor(context.Theme().TextMuted)
-			divider(context)
-			native.Text(context, "隐藏到托盘后继续备份，退出应用后暂停。休眠期间错过的计划，会在恢复运行后检查一次。").FontSize(controlTextSize(context)).TextColor(context.Theme().TextMuted)
-			if controller.view.LastPlanResult != "" {
-				native.Text(context, "最近结果 · "+controller.view.LastPlanResult).FontSize(controlTextSize(context))
-			}
-			if secondaryButton(context, "查看执行记录", controlOptions{key: "view-records"}).Clicked() {
-				controller.tab = 3
-			}
+	native.Column(context).FillWidth().MaxWidth(820).Gap(8).Children(func() {
+		sectionPanel(context, "schedule-editor").Padding(10, 14).Gap(6).Children(func() {
+			controller.scheduleFields(context, &controller.draft)
 		})
+		section(context, "当前计划")
+		// 展示已保存的状态，不把尚未提交的开关草稿当作正在运行的计划。
+		status, detail := scheduleSummary(controller.view)
+		native.Text(context, status).FontSize(sectionSize(context)).FontWeight(600)
+		native.Text(context, detail).FontSize(controlTextSize(context)).TextColor(context.Theme().TextMuted)
+		divider(context)
+		native.Text(context, "隐藏到托盘后继续备份，退出应用后暂停。休眠期间错过的计划，会在恢复运行后检查一次。").FontSize(controlTextSize(context)).TextColor(context.Theme().TextMuted)
+		if controller.view.LastPlanResult != "" {
+			native.Text(context, "最近结果 · "+controller.view.LastPlanResult).FontSize(controlTextSize(context))
+		}
+		if secondaryButton(context, "查看执行记录", controlOptions{key: "view-records"}).Clicked() {
+			controller.tab = 3
+		}
 	})
 	controller.draftButtons(context, true)
 }
 
-func (controller *Controller) settingsPage(context *native.Context) {
-	if controller.settingsSection < 1 || controller.settingsSection > 5 {
-		controller.settingsSection = 1
+// normalizeSettingsSection 把越界的分类编号收回「通用」。
+func normalizeSettingsSection(section int) int {
+	if section < 1 || section > 5 {
+		return 1
 	}
-	native.Column(context.Key("settings-content")).Grow(1).FillWidth().MinHeight(0).MaxWidth(880).Gap(4).Children(func() {
+	return section
+}
+
+func (controller *Controller) settingsPage(context *native.Context) {
+	controller.settingsSection = normalizeSettingsSection(controller.settingsSection)
+	native.Column(context.Key("settings-content")).FillWidth().MaxWidth(880).Gap(4).Children(func() {
 		selected := 0
 		if controller.settingsSection == 4 {
 			selected = 2
@@ -124,24 +128,22 @@ func (controller *Controller) settingsPage(context *native.Context) {
 		if settingsTabs(context, &selected, "通用", "高级", "更新") {
 			controller.settingsSection = []int{1, 5, 4}[selected]
 		}
-		// 分类各自记住滚动位置；共享草稿不因切换分类或缩放窗口丢失。
-		native.Scroll(context.Key(fmt.Sprintf("settings-scroll-%d", controller.settingsSection))).Grow(1).MinHeight(0).Children(func() {
-			native.Column(context).FillWidth().Gap(14).Justify(native.Start).Padding(8, 0, 16, 0).Children(func() {
-				switch controller.settingsSection {
-				case 1:
-					controller.appearanceSettings(context)
-				case 2:
-					controller.advancedBack(context, "网络连接")
-					controller.networkSettings(context)
-				case 3:
-					controller.advancedBack(context, "备份存储")
-					controller.storageSettings(context)
-				case 4:
-					sectionPanel(context, "updates").Padding(10, 14).Gap(6).Children(func() { controller.updateSettings(context) })
-				case 5:
-					controller.advancedSettings(context)
-				}
-			})
+		// 分类各自记住滚动位置（页面滚动容器按分类记录）；共享草稿不因切换分类或缩放窗口丢失。
+		native.Column(context).FillWidth().Gap(14).Justify(native.Start).Padding(8, 0, 16, 0).Children(func() {
+			switch controller.settingsSection {
+			case 1:
+				controller.appearanceSettings(context)
+			case 2:
+				controller.advancedBack(context, "网络连接")
+				controller.networkSettings(context)
+			case 3:
+				controller.advancedBack(context, "备份存储")
+				controller.storageSettings(context)
+			case 4:
+				sectionPanel(context, "updates").Padding(10, 14).Gap(6).Children(func() { controller.updateSettings(context) })
+			case 5:
+				controller.advancedSettings(context)
+			}
 		})
 		controller.draftButtons(context, false)
 	})
@@ -525,7 +527,9 @@ func (controller *Controller) draftButtons(context *native.Context, scheduleOnly
 	if (!scheduleOnly && controller.draft == controller.base) || (scheduleOnly && sameSchedule(controller.draft, controller.base)) {
 		return
 	}
-	native.Row(context.Key("draft-actions")).MinHeight(44).Gap(8).Justify(native.End).AlignItems(native.Center).Children(func() {
+	// 保存条吸在窗口底边：正文再长也不用滚到底才能保存。
+	native.Row(context.Key("draft-actions")).MinHeight(44).Gap(8).Justify(native.End).AlignItems(native.Center).
+		Sticky().Bottom(-contentBottom).Background(contentColor(context.Theme())).Children(func() {
 		dirty := controller.draft != controller.base
 		if scheduleOnly {
 			dirty = !sameSchedule(controller.draft, controller.base)

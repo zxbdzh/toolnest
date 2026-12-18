@@ -67,13 +67,15 @@ type Controller struct {
 	dismissedResult    string
 	resultShown        app.OperationResult
 	systemDark         bool
+	pageScrolls        map[string]*native.ScrollState
 }
 
 // New 创建可嵌入主代理窗口的界面。actions.View 必须提供线程安全的只读副本。
 func New(actions app.Actions) *Controller {
 	return &Controller{
 		actions: actions, events: make(chan func(), 16), page: "home",
-		split: 50, snapshotSplit: 34, snapshotSelected: -1,
+		pageScrolls: make(map[string]*native.ScrollState),
+		split:       50, snapshotSplit: 34, snapshotSelected: -1,
 		panes:         [2]pathPane{{selected: -1}, {selected: -1}},
 		snapshotPanes: [2]pathPane{{selected: -1}, {selected: -1}},
 		checked:       make(map[string]bool), closeChoice: "tray", initialBackup: true,
@@ -219,22 +221,19 @@ func (controller *Controller) render(context *native.Context) {
 	native.Row(context.Key("shell")).Fill().Gap(0).AlignItems(native.Stretch).Children(func() {
 		controller.sidebar(context, width)
 		native.Column(context.Key("workspace")).Grow(1).MinWidth(0).MinHeight(0).Gap(0).Children(func() {
-			controller.topbar(context, contentWidth)
 			controller.feedback(context)
-			native.Column(context.Key("workspace-content")).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
-				if controller.page == "home" {
-					controller.homePage(context, contentWidth)
-				} else {
-					// 非首页仍让内容区占满可用高度，长表格自行滚动；内部面板按内容或表格单独决定高度。
-					native.Column(context.Key(controller.page)).Grow(1).MinHeight(0).Padding(12, contentInset(contentWidth), 12, contentInset(contentWidth)).Gap(6).Children(func() {
-						if controller.page == "settings" {
-							controller.settingsPage(context)
-							return
-						}
-						if controller.page == "desktop" {
-							controller.desktopPage(context)
-							return
-						}
+			// 正文是整页滚动容器：内容滚到胶囊下面穿过，固定元素停在胶囊下沿。
+			scroll, inset := controller.pageScroll(), contentInset(contentWidth)
+			native.Scroll(context.Key("page-scroll-" + controller.scrollKey())).Grow(1).MinHeight(0).TrackScroll(scroll).Children(func() {
+				native.Column(context.Key(controller.page)).FillWidth().Padding(controller.contentTop(), inset, contentBottom, inset).Gap(6).Children(func() {
+					switch controller.page {
+					case "home":
+						controller.homePage(context, contentWidth)
+					case "settings":
+						controller.settingsPage(context)
+					case "desktop":
+						controller.desktopPage(context)
+					default:
 						switch controller.tab {
 						case 0:
 							controller.currentPage(context, contentWidth)
@@ -245,13 +244,54 @@ func (controller *Controller) render(context *native.Context) {
 						case 3:
 							controller.records(context)
 						}
-					})
-				}
+					}
+				})
 			})
+			controller.topbar(context, contentWidth, scroll.Y)
 			controller.footer(context)
 		})
 	})
 	controller.dialogs(context)
+}
+
+// scrollKey 按页面和页签分别记住滚动位置，切换时各回各的位置。
+func (controller *Controller) scrollKey() string {
+	switch controller.page {
+	case "path":
+		return fmt.Sprintf("path-%d", controller.tab)
+	case "settings":
+		// 分类编号先归一：键在首帧和次帧必须一致，否则滚动容器换节点会连同子元素的点击一起丢掉。
+		controller.settingsSection = normalizeSettingsSection(controller.settingsSection)
+		return fmt.Sprintf("settings-%d", controller.settingsSection)
+	default:
+		return controller.page
+	}
+}
+
+func (controller *Controller) pageScroll() *native.ScrollState {
+	key := controller.scrollKey()
+	state := controller.pageScrolls[key]
+	if state == nil {
+		state = &native.ScrollState{}
+		controller.pageScrolls[key] = state
+	}
+	return state
+}
+
+// pinTop 是固定元素距滚动容器顶边的距离：没有反馈条时让出工具栏胶囊。
+func (controller *Controller) pinTop() float32 {
+	if controller.feedbackKind() != "" {
+		return 0
+	}
+	return toolbarMargin + toolbarHeight(controller.pageScroll().Y)
+}
+
+// contentTop 是正文起点的留白：反馈条已在胶囊下方占位，否则让出胶囊本身的高度。
+func (controller *Controller) contentTop() float32 {
+	if controller.feedbackKind() != "" {
+		return 12
+	}
+	return toolbarMargin + toolbarRest + 12
 }
 
 // renderTheme 从当前视图生成主题；独立成函数便于字号档位回归直接断言。
@@ -270,11 +310,12 @@ func (controller *Controller) renderTheme() *native.Theme {
 	return &theme
 }
 
-func (controller *Controller) topbar(context *native.Context, width float32) {
+func (controller *Controller) topbar(context *native.Context, width, scrollY float32) {
 	theme := context.Theme()
-	// 工具栏是悬浮玻璃胶囊：标题、操作和窗口按钮都在胶囊里，四周留边。
-	bar := glassSurface(native.Row(context.Key("topbar")).Height(52).
-		Margin(12, 12, 0, 0).Padding(8, contentInset(width)).Gap(8).AlignItems(native.Center).DragWindow(), 26)
+	height := toolbarHeight(scrollY)
+	// 工具栏是悬浮玻璃胶囊：标题、操作和窗口按钮都在胶囊里，随页面滚动收窄。
+	bar := glassSurface(native.Row(context.Key("topbar")).Absolute().Left(toolbarMargin).Top(toolbarMargin).Right(toolbarMargin).
+		Height(height).Padding((height-controlHeight)/2, contentInset(width)).Gap(8).AlignItems(native.Center).DragWindow(), height/2)
 	bar.Children(func() {
 		title := "PATH 保护"
 		if controller.tab == 1 {

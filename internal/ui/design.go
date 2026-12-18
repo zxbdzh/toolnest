@@ -136,11 +136,25 @@ func contentInset(width float32) float32 {
 	return 20
 }
 
+// 工具栏胶囊悬浮在正文之上：页面滚动 24px 内从 52 收窄到 44，之后保持紧凑。
+const (
+	toolbarMargin     = float32(12)
+	toolbarRest       = float32(52)
+	toolbarCompact    = float32(44)
+	toolbarScrollSpan = float32(24)
+	contentBottom     = float32(12)
+)
+
+func toolbarHeight(scrollY float32) float32 {
+	progress := min(max(scrollY/toolbarScrollSpan, 0), 1)
+	return toolbarRest + (toolbarCompact-toolbarRest)*progress
+}
+
 func noticePanel(context *native.Context, key string) native.Element {
 	width, _ := context.Size()
 	inset := contentInset(width - sidebarWidth(width))
 	// 反馈条是浮层：与工具栏对齐的玻璃胶囊，不在正文里再插一张实底卡片。
-	return glassSurface(native.Column(context.Key(key)).Margin(8, 12, 0, 0).
+	return glassSurface(native.Column(context.Key(key)).Margin(toolbarMargin+toolbarRest+8, 12, 0, 0).
 		Padding(8, inset).Gap(3), 18).
 		Transition(motionTransition(context))
 }

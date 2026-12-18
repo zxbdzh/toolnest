@@ -342,11 +342,44 @@ func listRows(context *native.Context, key any) native.Element {
 	return native.Column(context.Key(key)).FillWidth().Dividers(1, context.Theme().Border.Alpha(0.65))
 }
 
-func dataTable(context *native.Context, key any, state *native.ListState, columns []native.TableColumn, rows int, cell func(int, int)) native.Element {
+// dataTable 把表头固定在 top（距页面滚动容器顶边的距离）：表头单独画成不透明的一行，
+// 用负外边距把原生表头盖住，行从它下面穿过；表格放进横向滚动容器，表头跟着它横向移动。
+// 返回的仍是原生表格，保留键盘和选中。
+func dataTable(context *native.Context, key string, state *native.ListState, columns []native.TableColumn, rows int, top, cellHeight float32, cell func(int, int)) native.Element {
 	theme := context.Theme()
-	return native.Table(context.Key(key), state, columns, rows, cell).FillWidth().Grow(1).MinHeight(0).
-		Background(panelColor(theme).Alpha(0.45)).Border(1, theme.Border.Alpha(0.5)).Radius(controlRadius).
-		Dividers(1, theme.Border.Alpha(0.45))
+	headHeight, padding := theme.Space(8), theme.Space(2.5)
+	var width float32
+	for _, column := range columns {
+		width += column.Width
+	}
+	var table native.Element
+	native.Column(context.Key(key + "-card")).FillWidth().Children(func() {
+		// 表头必须先于横向滚动容器创建：子元素按创建顺序排布，先建滚动容器会把表头挤到表格下面。
+		head := native.Row(context.Key(key+"-head")).FillWidth().Height(headHeight).Sticky().Top(top).Clip().
+			Background(contentColor(theme)).Border(1, theme.Border.Alpha(0.5)).
+			Radius(controlRadius, controlRadius, 0, 0)
+		head.Children(func() {
+			for _, column := range columns {
+				native.Text(context, column.Title).Width(column.Width).Padding(0, padding).
+					FontWeight(600).TextColor(theme.TextMuted).SingleLine()
+			}
+		})
+		scroller := native.ScrollHorizontal(context.Key(key+"-x")).FillWidth().Margin(-headHeight, 0, 0, 0)
+		head.ScrollWith(scroller)
+		scroller.Children(func() {
+			// 显式给高：原生表格在无高度约束时首帧按最小行高估算，放进整页滚动会先矮一截再跳变。
+			// 高度 = 边框 2 + 表头 + 表头分隔线 1 + 每行（单元格内容 + 上下内边距）。
+			// 最小宽度 = 各列之和，窄窗时横向滚动；行用 FillWidth 而不是 Shrink(0)：
+			// 实测 Shrink(0) 的行上，横向滚轮不会落到这个横向滚动容器。
+			native.Row(context).FillWidth().Children(func() {
+				table = native.Table(context.Key(key), state, columns, rows, cell).MinWidth(width).Grow(1).
+					Height(3+headHeight+float32(rows)*(cellHeight+2*theme.Space(1.5))).
+					Background(panelColor(theme).Alpha(0.45)).Border(1, theme.Border.Alpha(0.5)).Radius(controlRadius).
+					Dividers(1, theme.Border.Alpha(0.45))
+			})
+		})
+	})
+	return table
 }
 
 // adaptiveTable 让少量行按内容高度收口，避免三行快照下面留出整屏空白。

@@ -11,29 +11,26 @@ import (
 )
 
 func (controller *Controller) homePage(context *native.Context, width float32) {
-	native.Scroll(context.Key("home-scroll")).Grow(1).MinHeight(0).Children(func() {
-		native.Column(context.Key("home-content")).FillWidth().MaxWidth(1280).AlignSelf(native.Center).
-			Padding(8, contentInset(width), 16, contentInset(width)).Gap(16).Children(func() {
-			controller.homeProtection(context)
-			// 每列在所属分支里直接构建；提前复用 Element 会挂到错误父节点，
-			// 使活动栏覆盖快照列表。主列有弹性宽度，右侧只承接辅助信息。
-			if width >= 840 {
-				native.Row(context).FillWidth().Gap(20).AlignItems(native.Start).Children(func() {
-					native.Column(context.Key("home-recent-column")).Grow(1).Basis(0).MinWidth(0).Children(func() {
-						controller.recentSnapshots(context)
-					})
-					native.Column(context.Key("home-activity-column")).Width(264).Children(func() {
-						controller.homeActivity(context)
-					})
+	native.Column(context.Key("home-content")).FillWidth().MaxWidth(1280).AlignSelf(native.Center).Gap(16).Children(func() {
+		controller.homeProtection(context)
+		// 每列在所属分支里直接构建；提前复用 Element 会挂到错误父节点，
+		// 使活动栏覆盖快照列表。主列有弹性宽度，右侧只承接辅助信息。
+		if width >= 840 {
+			native.Row(context).FillWidth().Gap(20).AlignItems(native.Start).Children(func() {
+				native.Column(context.Key("home-recent-column")).Grow(1).Basis(0).MinWidth(0).Children(func() {
+					controller.recentSnapshots(context)
 				})
-			} else {
-				native.Column(context).FillWidth().Gap(20).Children(func() {
-					native.Column(context).FillWidth().MinWidth(0).Children(func() { controller.recentSnapshots(context) })
-					native.Column(context).FillWidth().Children(func() { controller.homeActivity(context) })
+				native.Column(context.Key("home-activity-column")).Width(264).Children(func() {
+					controller.homeActivity(context)
 				})
-			}
-			controller.currentPathsPreview(context)
-		})
+			})
+		} else {
+			native.Column(context).FillWidth().Gap(20).Children(func() {
+				native.Column(context).FillWidth().MinWidth(0).Children(func() { controller.recentSnapshots(context) })
+				native.Column(context).FillWidth().Children(func() { controller.homeActivity(context) })
+			})
+		}
+		controller.currentPathsPreview(context)
 	})
 }
 
