@@ -48,7 +48,7 @@ func TestDataProblemBlocksRetryAndOffersDataSettings(t *testing.T) {
 	if err := tester.Click("处理数据问题"); err != nil {
 		t.Fatal(err)
 	}
-	if controller.settingsSection != 3 {
+	if controller.pageTitle() != "应用设置" || !tester.HasText("快照目录") {
 		t.Fatal("recovery action did not open data settings")
 	}
 }

@@ -115,26 +115,23 @@ func (controller *Controller) schedulePage(context *native.Context) {
 
 // normalizeSettingsSection 把越界的分类编号收回「通用」。
 func normalizeSettingsSection(section int) int {
-	if section < 1 || section > 5 {
+	if section < 1 || section > 4 {
 		return 1
 	}
 	return section
 }
 
 func (controller *Controller) settingsPage(context *native.Context) {
-	controller.settingsSection = normalizeSettingsSection(controller.settingsSection)
-	native.Column(context.Key("settings-content")).FillWidth().MaxWidth(880).Gap(4).Children(func() {
-		selected := 0
-		if controller.settingsSection == 4 {
-			selected = 2
-		} else if controller.settingsSection != 1 {
-			selected = 1
+	// 两个页面独立滚动，仍编辑同一份设置草稿。
+	native.Column(context.Key("settings-content")).FillWidth().MaxWidth(880).AlignSelf(native.Center).Gap(4).Children(func() {
+		category := 0
+		if controller.settingsSection != 1 {
+			category = 1
 		}
-		if settingsTabs(context, &selected, "通用", "高级", "更新") {
-			controller.settingsSection = []int{1, 5, 4}[selected]
+		if settingsTabs(context, &category, "通用", "高级") {
+			controller.settingsSection = []int{1, 4}[category]
 		}
-		// 分类各自记住滚动位置（页面滚动容器按分类记录）；共享草稿不因切换分类或缩放窗口丢失。
-		native.Column(context).FillWidth().Gap(14).Justify(native.Start).Padding(8, 0, 16, 0).Children(func() {
+		native.Column(context).FillWidth().Gap(14).Padding(8, 0, 16, 0).Children(func() {
 			switch controller.settingsSection {
 			case 1:
 				controller.appearanceSettings(context)
@@ -145,8 +142,6 @@ func (controller *Controller) settingsPage(context *native.Context) {
 				controller.advancedBack(context, "备份存储")
 				controller.storageSettings(context)
 			case 4:
-				sectionPanel(context, "updates").Padding(10, 14).Gap(6).Children(func() { controller.updateSettings(context) })
-			case 5:
 				controller.advancedSettings(context)
 			}
 		})
@@ -157,7 +152,7 @@ func (controller *Controller) settingsPage(context *native.Context) {
 func (controller *Controller) advancedBack(context *native.Context, title string) {
 	native.Row(context).Gap(12).Children(func() {
 		if secondaryButton(context, "返回高级设置", controlOptions{key: "advanced-back", height: 34}).Clicked() {
-			controller.settingsSection = 5
+			controller.settingsSection = 4
 		}
 		native.Text(context, title).FontSize(sectionSize(context)).FontWeight(600)
 	})
@@ -390,6 +385,12 @@ func (controller *Controller) storageSettings(context *native.Context) {
 	native.Text(context, "目录迁移与旧版导入会单独确认；已有快照不会自动清理。").FontSize(detailSize(context)).TextColor(context.Theme().TextMuted)
 }
 
+func (controller *Controller) updatesPage(context *native.Context) {
+	native.Column(context.Key("updates")).FillWidth().MaxWidth(880).AlignSelf(native.Center).Gap(6).Children(func() {
+		controller.updateSettings(context)
+		controller.draftButtons(context, false)
+	})
+}
 func (controller *Controller) updateSettings(context *native.Context) {
 	update := controller.view.Update
 	native.Row(context).Gap(16).Padding(6, 0, 12, 0).Children(func() {
@@ -425,7 +426,7 @@ func (controller *Controller) updateSettings(context *native.Context) {
 		if update.State == "blocked" && len(controller.view.Problems) > 0 {
 			native.Text(context, "先处理数据目录或读取问题，再重新尝试更新。").FontSize(controlTextSize(context))
 			if secondaryButton(context, "处理数据问题", controlOptions{key: "handle-data-problem"}).Clicked() {
-				controller.settingsSection = 3
+				controller.page, controller.settingsSection = "settings", 3
 			}
 		}
 		if update.RecoveryPath != "" && update.ErrorCode == "recovery" {
@@ -479,7 +480,7 @@ func (controller *Controller) updateSettings(context *native.Context) {
 		if update.Error != "" {
 			if update.ErrorCode == "network" || update.ErrorCode == "proxy" || update.ErrorCode == "credentials" || update.ErrorCode == "network-config" || update.ErrorCode == "http-407" {
 				if secondaryButton(context, "修改公共代理", controlOptions{key: "edit-proxy"}).Clicked() {
-					controller.settingsSection = 2
+					controller.page, controller.settingsSection = "settings", 2
 				}
 			}
 			updateError := secondaryButton(context, "更新错误详情", controlOptions{key: "update-error-detail"})

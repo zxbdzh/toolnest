@@ -131,7 +131,7 @@ func (controller *Controller) ShowSettings() {
 }
 
 func (controller *Controller) ShowUpdates() {
-	controller.page, controller.settingsSection = "settings", 4
+	controller.page = "updates"
 }
 
 // RequestClose 应由主线程调用；取消弹窗不会提交记住选择。
@@ -254,6 +254,8 @@ func (controller *Controller) render(context *native.Context) {
 						controller.homePage(context)
 					case "settings":
 						controller.settingsPage(context)
+					case "updates":
+						controller.updatesPage(context)
 					case "desktop":
 						controller.desktopPage(context)
 					default:
@@ -337,7 +339,9 @@ func (controller *Controller) renderTheme() *native.Theme {
 func (controller *Controller) pageTitle() string {
 	switch controller.page {
 	case "settings":
-		return "设置"
+		return "应用设置"
+	case "updates":
+		return "关于与更新"
 	case "home":
 		return "概览"
 	case "desktop":
@@ -391,7 +395,7 @@ func (controller *Controller) feedbackKind() string {
 		return "exit"
 	case controller.localError != "" || len(controller.view.Problems) > 0 || controller.view.Error != "":
 		return "error"
-	case controller.updateMessage() != "" && !(controller.page == "settings" && controller.settingsSection == 4):
+	case controller.updateMessage() != "" && controller.page != "updates":
 		return "update"
 	default:
 		return ""
@@ -537,13 +541,13 @@ func (controller *Controller) statusText() string {
 // statusFooter 没有结果卡时的细栏，只在有状态、错误、更新或未保存设置时出现。
 func (controller *Controller) statusFooter(context *native.Context, result bool) {
 	kind := controller.feedbackKind()
-	update := kind != "update" && controller.updateMessage() != "" && !(controller.page == "settings" && controller.settingsSection == 4)
+	update := kind != "update" && controller.updateMessage() != "" && controller.page != "updates"
 	err := controller.view.Error
 	if controller.localError != "" {
 		err = controller.localError
 	}
 	hiddenError := kind != "error" && (err != "" || len(controller.view.Problems) > 0)
-	draft := controller.draft != controller.base && controller.page != "settings" && !(controller.page == "path" && controller.tab == 2)
+	draft := controller.draft != controller.base && controller.page != "settings" && controller.page != "updates" && !(controller.page == "path" && controller.tab == 2)
 	status := controller.statusText()
 	if status == "" && !update && !result && !hiddenError && !draft {
 		return

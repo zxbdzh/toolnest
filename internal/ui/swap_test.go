@@ -142,7 +142,7 @@ func TestUpdateProgressEasesAndSettles(t *testing.T) {
 		actions := fixture()
 		controller := New(actions)
 		actions.state.Update = app.Update{State: "downloading", NetworkPhase: "downloading", Progress: 0.2, Downloaded: 2 << 20, Total: 10 << 20, BytesPerSecond: 1 << 20}
-		controller.page, controller.settingsSection = "settings", 4
+		controller.ShowUpdates()
 		tester := native.NewTesterWith(controller.render, 1180, 780, native.TesterOptions{Preferences: native.Preferences{ReduceMotion: reduceMotion}})
 		tester.Frame()
 		actions.state.Update.Progress, actions.state.Update.Downloaded = 0.6, 6<<20
@@ -176,7 +176,7 @@ func TestUpdateProgressEasesAndSettles(t *testing.T) {
 func TestDownloadMessageKeepsWidthWhileDigitsChange(t *testing.T) {
 	actions := fixture()
 	controller := New(actions)
-	controller.page, controller.settingsSection = "settings", 4
+	controller.ShowUpdates()
 	tester := native.NewTesterWith(controller.render, 1180, 780, native.TesterOptions{})
 	update := func(progress float64, downloaded int64, rate float64) {
 		actions.state.Update = app.Update{State: "downloading", NetworkPhase: "downloading", Progress: progress, Downloaded: downloaded, Total: 888 << 20, BytesPerSecond: rate}

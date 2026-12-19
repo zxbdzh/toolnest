@@ -64,23 +64,15 @@ func (controller *Controller) sidebar(context *native.Context, width float32) {
 		sectionLabel(context, "桌面切换工具")
 		add(navEntry{"桌面切换", "desktop", 0, desktopIcon})
 		native.Row(context).Height(1).Margin(6, 8).Background(theme.Border)
-		// 设置与更新保留各自的入口方法，它们会同时定位到对应的设置分类。
-		settings := navigationItem(context, "应用设置", settingsIcon, controller.page == "settings" && controller.settingsSection != 4).Tooltip("应用设置 · Ctrl+,")
+		settings := navigationItem(context, "应用设置", settingsIcon, controller.page == "settings").Tooltip("应用设置 · Ctrl+,")
 		items = append(items, settings)
 		if settings.Clicked() {
 			controller.ShowSettings()
 		}
-		updates := navigationItem(context, "关于与更新", updateIcon, controller.page == "settings" && controller.settingsSection == 4)
-		items = append(items, updates)
-		if updates.Clicked() {
-			controller.ShowUpdates()
-		}
 		if controller.page == "settings" {
 			active = len(items) - 1
-			if controller.settingsSection != 4 {
-				active = len(items) - 2
-			}
 		}
+		add(navEntry{"关于与更新", "updates", 0, updateIcon})
 		native.Text(context, "v"+controller.view.Version).FontSize(detailSize(context)).TextColor(theme.TextMuted).Padding(6, 10, 2, 10).SingleLine()
 		// 一个连续滑移并按速度拉长的选中底承接页面切换：矩形取当前项的实际布局，子按钮只处理命中与文本。
 		card.Draw(func(painter *native.Painter, bounds native.Rect) {

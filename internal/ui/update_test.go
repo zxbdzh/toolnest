@@ -15,8 +15,8 @@ func TestUpdateNoticeDefersWithoutRestartAndKeepsSettingsEntry(t *testing.T) {
 	if err := tester.Click("查看更新"); err != nil {
 		t.Fatal(err)
 	}
-	if controller.settingsSection != 4 {
-		t.Fatal("notice did not open updates")
+	if controller.pageTitle() != "关于与更新" || tester.HasText("通用") || tester.HasText("查看更新") {
+		t.Fatal("更新通知应打开独立页面，不再显示设置页签或重复提示")
 	}
 	if err := tester.Click("下次打开时更新"); err != nil {
 		t.Fatal(err)
@@ -97,6 +97,14 @@ func TestUpdateErrorsOfferRelevantRecovery(t *testing.T) {
 		_, found := tester.AccessByRole(native.RoleButton, "修改公共代理")
 		if found != scenario.proxy {
 			t.Fatalf("wrong recovery action for %s", scenario.code)
+		}
+		if found {
+			if err := tester.Click("修改公共代理"); err != nil {
+				t.Fatal(err)
+			}
+			if controller.pageTitle() != "应用设置" || !tester.HasText("代理模式") {
+				t.Fatal("更新失败后没有打开网络设置")
+			}
 		}
 	}
 }

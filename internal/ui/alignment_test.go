@@ -120,7 +120,7 @@ func TestSharedSegmentedControlsAcrossPagesAndScale(t *testing.T) {
 			check := func(labels ...string) {
 				assertSegmentedAlignment(t, tester, scenario.width, scenario.height, labels...)
 			}
-			check("通用", "高级", "更新")
+			check("通用", "高级")
 			check("跟随系统", "浅色", "深色")
 			check("小", "标准", "大")
 			check("每次询问", "隐藏托盘", "退出应用")

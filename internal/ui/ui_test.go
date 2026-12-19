@@ -525,7 +525,7 @@ func TestNativeRenderReview(t *testing.T) {
 		{"settings-narrow", 620, 520, false, "settings", 0, 1},
 		{"proxy-light", 1180, 780, false, "settings", 0, 2},
 		{"proxy-narrow", 620, 520, false, "settings", 0, 2},
-		{"updates-light", 1180, 780, false, "settings", 0, 4},
+		{"updates-light", 1180, 780, false, "updates", 0, 0},
 		{"snapshots-dark", 1180, 780, true, "path", 1, 0},
 		{"snapshots-light", 1180, 780, false, "path", 1, 0},
 		{"snapshots-scrolled", 1180, 540, false, "path", 1, 0},
@@ -727,7 +727,7 @@ func TestSettingsCategoriesPreserveDraftAndKeepSaveVisible(t *testing.T) {
 			tester.ClickAt(address.Bounds.X+address.Bounds.W/2, address.Bounds.Y+address.Bounds.H/2)
 			tester.Type("http://127.0.0.1:7890")
 			tester.SetSize(width, 520)
-			for _, label := range []string{"返回高级设置", "管理存储", "更新", "通用", "高级", "配置代理"} {
+			for _, label := range []string{"返回高级设置", "管理存储", "关于与更新", "应用设置", "高级", "配置代理"} {
 				if err := tester.Click(label); err != nil {
 					t.Fatalf("width %d category %s: %v", width, label, err)
 				}
@@ -762,7 +762,7 @@ func TestUpdateActionsFollowPreparationAndStillRequireConfirmation(t *testing.T)
 		actions := fixture()
 		actions.state.Update = app.Update{State: scenario.state, Available: scenario.available}
 		controller := New(actions)
-		controller.page, controller.settingsSection = "settings", 4
+		controller.ShowUpdates()
 		tester := native.NewTester(controller.render, 1180, 780)
 		_, download := tester.AccessByRole(native.RoleButton, "下载更新")
 		_, restart := tester.AccessByRole(native.RoleButton, "重启更新…")

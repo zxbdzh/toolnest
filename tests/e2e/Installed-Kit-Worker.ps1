@@ -135,6 +135,7 @@ public static class KitDesktop {
   $labels=@($label)
   if($label-ceq '稍后再说'){$labels+=@('先看看')}
   if($label-ceq '保存并开始'){$labels+=@('开始使用')}
+  if($label-ceq '更新'-and !(Has-Text '^更新$')){$labels=@('关于与更新')}
   Wait-Check {$script:matching=@(Controls|Where-Object {$_.Current.Name-cin $labels-and $_.Current.IsEnabled-and $_.Current.ControlType-ne [Windows.Automation.ControlType]::Text});$script:matching.Count-eq 1} 12 ('control: '+$label)
   $pattern=$null;$element=$script:matching[0]
   if($element.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern,[ref]$pattern)){$pattern.Invoke()}
