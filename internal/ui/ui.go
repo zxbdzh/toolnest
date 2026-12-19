@@ -349,6 +349,15 @@ func (controller *Controller) pageTitle() string {
 func (controller *Controller) topbar(context *native.Context, width, scrollY float32) {
 	theme := context.Theme()
 	height := toolbarHeight(scrollY)
+	if scrollY > 0 && controller.feedbackKind() == "" {
+		// 先淡化滚过标题和胶囊圆角的正文，再画玻璃。反馈条占位时正文不会经过顶栏。
+		alpha := min(scrollY/toolbarScrollSpan, 1) * 0.93
+		if context.Preferences().ReduceTransparency {
+			alpha = 1
+		}
+		native.Box(context.Key("toolbar-backdrop")).Absolute().Top(0).Left(toolbarMargin).Right(toolbarMargin).
+			Height(toolbarMargin + height).PassThrough().Background(theme.Background.Alpha(alpha))
+	}
 	// 工具栏是悬浮玻璃胶囊：左侧页面标题，右侧该页主操作和窗口按钮，随页面滚动收窄。
 	bar := glassSurface(native.Row(context.Key("topbar")).Absolute().Left(toolbarMargin).Top(toolbarMargin).Right(toolbarMargin).
 		Height(height).Padding((height-controlHeight)/2, contentInset(width)).Gap(8).AlignItems(native.Center).DragWindow(), height/2)

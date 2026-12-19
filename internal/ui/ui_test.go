@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"image/png"
 	"math"
 	"os"
@@ -518,6 +519,7 @@ func TestNativeRenderReview(t *testing.T) {
 		{"current-light", 1180, 780, false, "path", 0, 0},
 		{"current-dark", 1180, 780, true, "path", 0, 0},
 		{"current-narrow", 620, 520, false, "path", 0, 0},
+		{"current-scrolled", 620, 520, true, "path", 0, 0},
 		{"settings-light", 1180, 780, false, "settings", 0, 1},
 		{"settings-dark", 1180, 780, true, "settings", 0, 1},
 		{"settings-narrow", 620, 520, false, "settings", 0, 1},
@@ -526,6 +528,7 @@ func TestNativeRenderReview(t *testing.T) {
 		{"updates-light", 1180, 780, false, "settings", 0, 4},
 		{"snapshots-dark", 1180, 780, true, "path", 1, 0},
 		{"snapshots-light", 1180, 780, false, "path", 1, 0},
+		{"snapshots-scrolled", 1180, 540, false, "path", 1, 0},
 		{"snapshots-selected", 1180, 780, false, "path", 1, 0},
 		{"snapshots-select", 1180, 780, false, "path", 1, 0},
 		{"snapshot-comparison", 1180, 780, false, "path", 1, 0},
@@ -539,6 +542,7 @@ func TestNativeRenderReview(t *testing.T) {
 		{"records-dark", 1180, 780, true, "path", 3, 0},
 		{"records-narrow", 620, 520, false, "path", 3, 0},
 		{"records-scrolled", 980, 560, false, "path", 3, 0},
+		{"records-dark-scrolled", 980, 560, true, "path", 3, 0},
 		{"desktop-light", 1180, 780, false, "desktop", 0, 0},
 		{"desktop-dark", 1180, 780, true, "desktop", 0, 0},
 		{"desktop-narrow", 620, 520, false, "desktop", 0, 0},
@@ -572,6 +576,20 @@ func TestNativeRenderReview(t *testing.T) {
 			app.Snapshot{ID: "snapshot-3", CreatedAt: "2026-11-13 18:20", Source: "before-restore", Summary: "用户 PATH 4 项 · 系统 PATH 2 项",
 				User: app.Scope{Exists: true, Type: "REG_EXPAND_SZ", Text: "C:\\Old", Entries: []app.Entry{{Index: 1, Text: "C:\\Old"}}}},
 		)
+		scrolled := strings.HasSuffix(screen.name, "-scrolled")
+		if scrolled && screen.tab == 0 {
+			for index := 4; index <= 24; index++ {
+				actions.state.User.Entries = append(actions.state.User.Entries, app.Entry{Index: index, Text: fmt.Sprintf(`C:\Program Files\ToolNest\bin%02d`, index)})
+			}
+		}
+		if scrolled && screen.tab == 1 {
+			for day := 11; day > 0; day-- {
+				snapshot := actions.state.Snapshots[0]
+				snapshot.CreatedAt = fmt.Sprintf("2026-11-%02d 12:00", day)
+				snapshot.ID = fmt.Sprintf("snapshot-day-%02d", day)
+				actions.state.Snapshots = append(actions.state.Snapshots, snapshot)
+			}
+		}
 		actions.state.Records = []app.Record{
 			{At: "2026-11-15 08:42", Operation: "手动备份", Outcome: "success", Message: "快照已保存"},
 			{At: "2026-11-14 09:30", Operation: "自动备份", Outcome: "success", Message: "环境无变化，未创建新快照"},
@@ -587,7 +605,7 @@ func TestNativeRenderReview(t *testing.T) {
 				{At: "2026-11-12 12:00", Operation: "删除快照", Trigger: "manual", Outcome: "failed", Message: "快照文件被占用"},
 				{At: "2026-11-11 16:08", Operation: "自动备份", Trigger: "automatic", Outcome: "unchanged"},
 			}
-			if screen.name == "records-scrolled" {
+			if scrolled {
 				actions.state.Settings.TextSize = "comfortable"
 				for i := 0; i < 2; i++ {
 					actions.state.Records = append(actions.state.Records, actions.state.Records...)
@@ -621,12 +639,17 @@ func TestNativeRenderReview(t *testing.T) {
 		// 深色预览从第一帧就以深色启动，避免截到浅深切换时的起始帧。
 		tester := native.NewTesterWith(controller.render, screen.width, screen.height,
 			native.TesterOptions{Dark: screen.dark, Preferences: native.Preferences{TextScale: 1}})
-		if screen.name == "records-scrolled" {
+		if scrolled {
 			tester.Scroll(500, 320, 0, 140)
 			tester.Frame()
+			if controller.pageScroll().Y < toolbarScrollSpan {
+				t.Fatalf("%s 未滚到工具栏收窄位置", screen.name)
+			}
+		}
+		if scrolled && screen.tab == 3 {
 			search, ok := tester.Find("搜索执行记录")
 			header, found := tester.Find("说明")
-			if !ok || !found || controller.pageScroll().Y == 0 || search.Y != controller.pinTop() || header.Y < search.Y+search.H {
+			if !ok || !found || search.Y != controller.pinTop() || header.Y < search.Y+search.H {
 				t.Fatalf("活动记录滚动时未固定搜索框和表头：%v, %v", search, header)
 			}
 		}

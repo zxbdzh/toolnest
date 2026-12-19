@@ -157,6 +157,32 @@ func TestGlassActuallyBlursContent(t *testing.T) {
 	}
 }
 
+func TestScrollingSoftensBackdropBehindToolbar(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		controller := New(fixture())
+		controller.page, controller.tab, controller.systemDark = "path", 3, dark
+		controller.synchronize()
+		// 用同一对明暗底对比透过率，采样点避开标题、按钮和折射边。
+		contrast := func(scrollY float32) int {
+			sample := func(background native.Color) int {
+				tester := native.NewTesterWith(func(context *native.Context) {
+					context.SetTheme(controller.renderTheme())
+					context.Root().Background(background)
+					controller.topbar(context, 680, scrollY)
+				}, 680, 120, native.TesterOptions{Dark: dark})
+				return int(tester.Image().RGBAAt(340, 34).R)
+			}
+			return sample(native.Hex("#ffffff")) - sample(native.Hex("#000000"))
+		}
+		rest, scrolled := contrast(0), contrast(140)
+		controller.localError = "读取 PATH 失败"
+		withNotice := contrast(140)
+		if scrolled <= 0 || scrolled*4 > rest || withNotice < rest/2 {
+			t.Fatalf("只应在正文经过顶栏时降低对比度：dark=%v 顶部=%d 滚动=%d 反馈占位=%d", dark, rest, scrolled, withNotice)
+		}
+	}
+}
+
 func TestGlassShellKeepsNavigationAndActionsClickable(t *testing.T) {
 	for _, width := range []int{620, 1180} {
 		for _, preferences := range []native.Preferences{{}, {ReduceMotion: true}, {ReduceTransparency: true}, {HighContrast: true}} {
