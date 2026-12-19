@@ -26,6 +26,23 @@ func waitForSaved(t *testing.T, actions *testActions, count int) []app.Settings 
 	t.Fatalf("保存设置提交不足 %d 次", count)
 	return nil
 }
+func TestDesktopHintSavesImmediately(t *testing.T) {
+	actions := fixture()
+	actions.state.Settings.DesktopSwitch = true
+
+	actions.state.Settings.DesktopSwitchHint = true
+	controller := New(actions)
+	tester := native.NewTester(controller.render, 1180, 780)
+	controller.page = "desktop"
+	tester.SetSize(1180, 780)
+	if err := tester.Click("显示顶部提示"); err != nil {
+		t.Fatal(err)
+	}
+	saved := waitForSaved(t, actions, 1)
+	if saved[0].DesktopSwitchHint || !saved[0].DesktopSwitch {
+		t.Fatalf("关闭提示应只改提示，工具保持开启：%+v", saved[0])
+	}
+}
 
 func TestDesktopSwitchAsksAboutStartupBeforeSaving(t *testing.T) {
 	actions := fixture()

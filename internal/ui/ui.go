@@ -185,6 +185,8 @@ drained:
 
 	// 桌面切换开关立即生效，不属于设置草稿；已保存的值就是唯一状态。
 	controller.draft.DesktopSwitch, controller.base.DesktopSwitch = controller.view.Settings.DesktopSwitch, controller.view.Settings.DesktopSwitch
+
+	controller.draft.DesktopSwitchHint, controller.base.DesktopSwitchHint = controller.view.Settings.DesktopSwitchHint, controller.view.Settings.DesktopSwitchHint
 	// 轮询不能冲掉未保存的草稿；仅无本地编辑或服务确认保存后才同步。
 	// 保存回执必须来自新的成功修订；托盘等无关错误不能挡住回执，密码保存失败也不能被误认成功。
 	if controller.submitted != nil && controller.pending == "" && controller.view.Busy == "" && controller.view.SettingsRevision > controller.submittedRevision && controller.view.Settings == persistedSettings(*controller.submitted) {

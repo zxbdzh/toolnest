@@ -19,6 +19,12 @@ func (controller *Controller) desktopPage(context *native.Context) {
 					}
 				}
 			})
+			preference(context, "顶部提示", "进入触发区时在屏幕最上方显示一条细线，停住 2 秒后隐去", func() {
+				hint := controller.view.Settings.DesktopSwitchHint
+				if native.Switch(context, &hint).Label("显示顶部提示").Disabled(controller.busy() || !controller.view.Settings.DesktopSwitch).Changed() {
+					controller.saveDesktopHint(hint)
+				}
+			})
 			divider(context)
 			status, color := "未启用", theme.TextMuted
 			switch {
@@ -53,4 +59,11 @@ func (controller *Controller) saveDesktopSwitch(enabled, startup bool) {
 		settings.LaunchAtLogin, settings.StartInTray = true, true
 	}
 	controller.launch("保存桌面切换设置", func() { controller.actions.SaveSettings(settings) })
+}
+
+// saveDesktopHint 立即保存顶部提示开关；只改提示，不动桌面切换本身。
+func (controller *Controller) saveDesktopHint(on bool) {
+	settings := controller.view.Settings
+	settings.DesktopSwitchHint = on
+	controller.launch("保存顶部提示设置", func() { controller.actions.SaveSettings(settings) })
 }
