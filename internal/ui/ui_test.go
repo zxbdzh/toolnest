@@ -409,10 +409,7 @@ func TestNarrowSnapshotDetailAndDefaultDeleteSelection(t *testing.T) {
 	if err := tester.Click("查看快照 snapshot-1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tester.Click("打开所选快照"); err != nil {
-		t.Fatal(err)
-	}
-	if !tester.HasText("恢复快照…") {
+	if !controller.snapshotDetailOpen || !tester.HasText("恢复快照…") {
 		t.Fatal("narrow snapshot detail was not displayed")
 	}
 	if err := tester.Click("返回快照列表"); err != nil {
@@ -429,6 +426,9 @@ func TestSnapshotDeleteSelectionUsesAccessibleCheckbox(t *testing.T) {
 	controller.page = "path"
 	controller.tab = 1
 	tester := native.NewTester(controller.render, 1180, 780)
+	if err := tester.Click("选择多份"); err != nil {
+		t.Fatal(err)
+	}
 	if _, exists := tester.AccessByRole(native.RoleCheckBox, "选择快照 snapshot-1"); !exists {
 		t.Fatal("snapshot delete checkbox is missing from the accessibility tree")
 	}
@@ -523,8 +523,10 @@ func TestNativeRenderReview(t *testing.T) {
 		{"snapshots-dark", 1180, 780, true, "path", 1, 0},
 		{"snapshots-light", 1180, 780, false, "path", 1, 0},
 		{"snapshots-selected", 1180, 780, false, "path", 1, 0},
+		{"snapshots-select", 1180, 780, false, "path", 1, 0},
 		{"snapshot-comparison", 1180, 780, false, "path", 1, 0},
 		{"snapshot-comparison-wide", 2048, 1114, false, "path", 1, 0},
+		{"current-wide", 2048, 1114, false, "path", 0, 0},
 		{"schedule", 1180, 780, false, "path", 2, 0},
 		{"home-error", 1180, 780, false, "home", 0, 0},
 		{"home-result", 1180, 780, false, "home", 0, 0},
@@ -557,6 +559,9 @@ func TestNativeRenderReview(t *testing.T) {
 		controller.page, controller.tab, controller.settingsSection = screen.page, screen.tab, screen.settings
 		if screen.name == "snapshots-selected" {
 			controller.snapshotID = "snapshot-2"
+		}
+		if screen.name == "snapshots-select" {
+			controller.multiSelect, controller.checked["snapshot-2"] = true, true
 		}
 		if strings.HasPrefix(screen.name, "snapshot-comparison") {
 			controller.snapshotTab = 2

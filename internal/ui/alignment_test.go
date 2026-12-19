@@ -34,7 +34,8 @@ func TestSegmentedHighlightMatchesActualSegment(t *testing.T) {
 	for y := int(group.Bounds.Y); y < int(group.Bounds.Y+group.Bounds.H); y++ {
 		for x := int(group.Bounds.X); x < int(group.Bounds.X+group.Bounds.W); x++ {
 			pixel := image.RGBAAt(x, y)
-			if pixel.R > 190 && pixel.G > 190 && pixel.B > 190 {
+			// 轨道是浅灰边色，只有滑块是纯白；按近白像素量出滑块的实际范围。
+			if pixel.R >= 250 && pixel.G >= 250 && pixel.B >= 250 {
 				left, right = min(left, x), max(right, x)
 			}
 		}

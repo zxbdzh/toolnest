@@ -10,34 +10,36 @@ import (
 	native "github.com/egoist/mygo/ui"
 )
 
-// 灰阶承载界面层级，灰蓝只标识主操作、选中和链接；避免整页偏绿或偏青。
+// 清晰蓝配色：窗口底是冷灰实底，蓝色只用于主操作、选中和链接，状态色只用于差异和错误。
 func refinedTheme(source *native.Theme, settings ...app.Settings) native.Theme {
-	baseSize := float32(14)
+	baseSize := float32(13.5)
 	if len(settings) > 0 {
 		switch settings[0].TextSize {
 		case "compact":
-			baseSize = 13
+			baseSize = 12.5
 		case "comfortable":
-			baseSize = 16
+			baseSize = 15
 		}
 	}
-	theme := *source.WithAccent(native.Hex("#52697f"))
+	theme := *source
 	// 字号档位直接写进主题，原生输入框、表格和按钮共享同一正文基准。
 	theme.Font, theme.FontSize, theme.Spacing, theme.Radius = misansFamily, baseSize, 4, controlRadius
 	if theme.Dark {
-		theme.Background, theme.Surface = native.Hex("#202123"), native.Hex("#292b2e")
-		theme.SurfaceHover, theme.SurfacePressed = native.Hex("#34373b"), native.Hex("#3e4247")
-		theme.Text, theme.TextMuted, theme.Border = native.Hex("#f0f0f2"), native.Hex("#a6a8af"), native.Hex("#3b3d42")
-		theme.Accent, theme.AccentHover, theme.AccentPressed = native.Hex("#718da8"), native.Hex("#819bb4"), native.Hex("#607d97")
-		theme.AccentText = native.Hex("#ffffff")
+		theme.Background, theme.Surface = native.Hex("#12161d"), native.Hex("#1a1f28")
+		theme.SurfaceHover, theme.SurfacePressed = native.Hex("#222936"), native.Hex("#2a3241")
+		theme.Text, theme.TextMuted, theme.Border = native.Hex("#e6eaf2"), native.Hex("#8c97a8"), native.Hex("#283040")
+		theme.Accent, theme.AccentHover, theme.AccentPressed = native.Hex("#6fa3ff"), native.Hex("#8ab6ff"), native.Hex("#4f8cf0")
+		theme.AccentText = native.Hex("#0b1220")
+		theme.Danger, theme.Warning, theme.Success = native.Hex("#ff6b6b"), native.Hex("#f0b04a"), native.Hex("#4cc38a")
 	} else {
-		theme.Background, theme.Surface = native.Hex("#f5f5f7"), native.Hex("#eceef1")
-		theme.SurfaceHover, theme.SurfacePressed = native.Hex("#edf0f4"), native.Hex("#e1e5eb")
-		theme.Text, theme.TextMuted, theme.Border = native.Hex("#282a30"), native.Hex("#626976"), native.Hex("#dedfe4")
-		theme.Accent, theme.AccentHover, theme.AccentPressed = native.Hex("#52697f"), native.Hex("#455c71"), native.Hex("#394d60")
+		theme.Background, theme.Surface = native.Hex("#f2f5f9"), native.Hex("#ffffff")
+		theme.SurfaceHover, theme.SurfacePressed = native.Hex("#eef2f8"), native.Hex("#e4eaf3")
+		theme.Text, theme.TextMuted, theme.Border = native.Hex("#141c2b"), native.Hex("#5f6b7d"), native.Hex("#e2e7ef")
+		theme.Accent, theme.AccentHover, theme.AccentPressed = native.Hex("#2a6bf2"), native.Hex("#4780ff"), native.Hex("#1f5ad8")
 		theme.AccentText = native.Hex("#ffffff")
+		theme.Danger, theme.Warning, theme.Success = native.Hex("#d23f3f"), native.Hex("#b26a00"), native.Hex("#1a7f4b")
 	}
-	theme.Focus = mistLink(&theme)
+	theme.Focus = theme.Accent
 	// MyGo 会对非活动窗口的表格行自动套用 InactiveAccent；保持同一强调色，
 	// 避免窗口失焦、截图或后台巡检时突然换出另一套高对比底色。
 	theme.InactiveAccent = theme.Accent
@@ -45,19 +47,36 @@ func refinedTheme(source *native.Theme, settings ...app.Settings) native.Theme {
 	return theme
 }
 
+// panelColor 是分组行的实底色；表格、输入框和次要按钮与它同色。
 func panelColor(theme *native.Theme) native.Color {
-	if theme.Dark {
-		return native.Hex("#232629")
-	}
-	return native.Hex("#ffffff")
+	return theme.Surface
 }
 
-// 实底色用于表格与卡片；导航和浮层由玻璃材质承载。
+// contentColor 是正文底色；固定在胶囊下沿的表头和遮罩用它盖住滚过去的内容。
 func contentColor(theme *native.Theme) native.Color {
+	return theme.Background
+}
+
+// 状态色只用于差异和错误，不参与导航与操作。
+func statusAdded(theme *native.Theme) native.Color {
 	if theme.Dark {
-		return native.Hex("#242528")
+		return native.Hex("#4cc38a")
 	}
-	return native.Hex("#fbfbfc")
+	return native.Hex("#1a7f4b")
+}
+
+func statusRemoved(theme *native.Theme) native.Color {
+	if theme.Dark {
+		return native.Hex("#ff6b6b")
+	}
+	return native.Hex("#d23f3f")
+}
+
+func statusChanged(theme *native.Theme) native.Color {
+	if theme.Dark {
+		return native.Hex("#f0b04a")
+	}
+	return native.Hex("#b26a00")
 }
 
 // 玻璃只用于导航和浮层；官方材质自带弧形折射边、发丝亮边和减少透明度回退。
@@ -65,33 +84,9 @@ func glassSurface(element native.Element, radius float32) native.Element {
 	return element.Radius(radius).Material(glass.Glass{})
 }
 
+// 窗口底是实底：玻璃外壳只留半透明、发丝边和阴影，不再靠渐变环境色。
 func ambientBackdrop(context *native.Context) {
-	top, bottom := native.Hex("#d5e4f1"), native.Hex("#e9e3ef")
-	if context.Theme().Dark {
-		top, bottom = native.Hex("#1a2938"), native.Hex("#2b2638")
-	}
-	// 基础环境色挂根背景；后面的透色色场显式放到正常布局之下。
-	context.Root().Gradient(top, bottom, 135)
-	if context.Preferences().HighContrast {
-		return
-	}
-	width, height := context.Size()
-	blue, pearl := native.Hex("#9ebfe1").Alpha(0.6), native.Hex("#f4ddd3").Alpha(0.65)
-	if context.Theme().Dark {
-		blue, pearl = native.Hex("#425e7f").Alpha(0.45), native.Hex("#66536d").Alpha(0.36)
-	}
-	// 静态环境色场只负责让玻璃有东西可透，不运行背景动画，也不采集用户桌面。
-	// 负层级必须显式指定，否则绝对背景会挡住点击与内容。
-	native.Box(context.Key("ambient-blue")).Absolute().Left(0).Top(0).Right(0).Bottom(0).ZIndex(-1).
-		RadialGradient(native.RadialGradient{Center: native.Point{X: 0.12, Y: 0.15}, Radius: max(width, height) * 0.72,
-			Stops: []native.GradientStop{{Color: blue, At: 0}, {Color: native.Transparent, At: 1}}})
-	native.Box(context.Key("ambient-pearl")).Absolute().Left(0).Top(0).Right(0).Bottom(0).ZIndex(-1).
-		RadialGradient(native.RadialGradient{Center: native.Point{X: 0.86, Y: 0.7}, Radius: max(width, height) * 0.65,
-			Stops: []native.GradientStop{{Color: pearl, At: 0}, {Color: native.Transparent, At: 1}}})
-}
-
-func mistLink(theme *native.Theme) native.Color {
-	return theme.Accent
+	context.Root().Background(context.Theme().Background)
 }
 
 func inputColor(theme *native.Theme) native.Color {
@@ -201,10 +196,10 @@ func noticePanel(context *native.Context, key string) native.Element {
 		Transition(motionTransition(context))
 }
 
+// divider 是分组行之间的 1px 分隔线，颜色与边框一致。
 func divider(context *native.Context) {
-	native.Row(context).FillWidth().Height(1).Background(context.Theme().Border.Alpha(0.8))
+	native.Row(context).FillWidth().Height(1).Background(context.Theme().Border)
 }
-
 func iconTile(context *native.Context, icon *native.SVG, size float32) {
 	native.Row(context).Width(size).Height(size).Justify(native.Center).Radius(6).
 		Background(context.Theme().SurfaceHover).Children(func() {
@@ -220,11 +215,31 @@ func colorTransition(context *native.Context) native.ElementTransition {
 		Animation: &native.Animation{Spring: native.SpringOptions{Duration: 220 * time.Millisecond}}}
 }
 
+// selectionColor 是列表和表格的选中底：浅蓝底配蓝色文字，不换整块深色。
 func selectionColor(theme *native.Theme) native.Color {
 	if theme.Dark {
-		return native.Hex("#718da8").Alpha(0.25)
+		return native.Hex("#1d2a45")
 	}
-	return native.Hex("#ffffff").Alpha(0.8)
+	return native.Hex("#e7eeff")
+}
+
+// raisedColor 是叠在轨道或窗口底之上的滑块色。
+func raisedColor(theme *native.Theme) native.Color {
+	if theme.Dark {
+		return native.Hex("#3a4558")
+	}
+	return native.Hex("#ffffff")
+}
+
+// groupBox 是内容区的白底分组：细边、圆角、无阴影，行之间用分隔线。
+func groupBox(context *native.Context, key any) native.Element {
+	panelContext := context
+	if key != nil {
+		panelContext = context.Key(key)
+	}
+	theme := context.Theme()
+	return native.Column(panelContext).FillWidth().Gap(0).Radius(panelRadius).Border(1, theme.Border).
+		Background(panelColor(theme)).TextColor(theme.Text)
 }
 
 func emptyState(context *native.Context, title, detail string) {

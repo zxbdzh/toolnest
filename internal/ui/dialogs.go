@@ -173,7 +173,7 @@ func (controller *Controller) restoreDialog(context *native.Context, tableHeight
 	}
 	native.Column(context.Key("restore-changes")).Height(max(100, tableHeight)).Children(func() {
 		if controller.previewReady {
-			controller.changesView(context, controller.preview.Changes)
+			controller.changesView(context, "restore-changes", previewRows(controller.preview.Changes), "当前值", "恢复后", 340, false)
 		}
 	})
 	native.Text(context, "确认后先核对预览是否过期、获取所需权限并创建保护快照；任何前置失败都不开始写入。取消授权取消整次恢复。").FontSize(detailSize(context)).TextColor(context.Theme().TextMuted)
@@ -308,6 +308,9 @@ func (controller *Controller) confirmDialog(context *native.Context, kind string
 			switch kind {
 			case "delete":
 				ids := append([]string(nil), controller.deleteIDs...)
+				// 删除已提交：退出多选，勾选状态不带进下一轮。
+				controller.multiSelect = false
+				controller.checked = make(map[string]bool)
 				controller.launch("删除所选快照", func() { controller.actions.DeleteSnapshots(ids) })
 			case "move":
 				directory := controller.moveTarget

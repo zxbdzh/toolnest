@@ -61,6 +61,10 @@ func TestSnapshotSelectionKeepsFullThemeAndAccessibleControls(t *testing.T) {
 			t.Fatalf("snapshot action lost behind list styling: %s", label)
 		}
 	}
+	// 平时不显示复选框；进入「选择多份」后才有勾选框和删除入口。
+	if err := tester.Click("选择多份"); err != nil {
+		t.Fatal(err)
+	}
 	if err := tester.Click("选择快照 snapshot-1"); err != nil {
 		t.Fatal(err)
 	}
@@ -171,6 +175,9 @@ func TestGlassShellKeepsNavigationAndActionsClickable(t *testing.T) {
 			if controller.page != "path" || controller.tab != 1 {
 				t.Fatalf("ambient backdrop blocked snapshots at width %d", width)
 			}
+			if err := tester.Click("选择多份"); err != nil {
+				t.Fatal(err)
+			}
 			if checkbox, exists := tester.AccessByRole(native.RoleCheckBox, "选择快照 snapshot-1"); !exists || checkbox.Disabled {
 				t.Fatal("frosted list lost its independent checkbox")
 			}
@@ -185,7 +192,7 @@ func TestNavigationMotionRemainsInterruptibleWithoutDelayingPageChange(t *testin
 		if err := tester.Click("快照"); err != nil {
 			t.Fatal(err)
 		}
-		if controller.page != "path" || controller.tab != 1 || !tester.HasText("快照库") {
+		if controller.page != "path" || controller.tab != 1 || !tester.HasText("选择多份") {
 			t.Fatal("page change waited for the navigation animation")
 		}
 		tester.Advance(60 * time.Millisecond)
@@ -235,7 +242,8 @@ func TestNavigationSelectionStretchesInFlightAndSettles(t *testing.T) {
 		x := int(item.X + item.W*0.85)
 		first, last := -1, -1
 		for y := range frame.Bounds().Dy() {
-			if frame.RGBAAt(x, y).R >= 246 {
+			// 选中底是浅蓝胶囊（#e7eeff 叠在卡上）：蓝通道接近满值、红通道明显低于白卡和窗口底。
+			if pixel := frame.RGBAAt(x, y); pixel.B >= 250 && pixel.R <= 240 {
 				if first < 0 {
 					first = y
 				}
@@ -255,8 +263,8 @@ func TestNavigationSelectionStretchesInFlightAndSettles(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantTop, wantHeight := measure(direct)
-	if wantHeight < 38 || wantHeight > 42 {
-		t.Fatalf("reduce motion did not land the selection at once: top=%d height=%d", wantTop, wantHeight)
+	if wantHeight != int(navItemHeight) {
+		t.Fatalf("reduce motion did not land the selection at once: top=%d height=%d want %d", wantTop, wantHeight, int(navItemHeight))
 	}
 	tester := native.NewTesterWith(New(fixture()).render, 1180, 780, native.TesterOptions{
 		Dark: false, Preferences: native.Preferences{ReduceTransparency: true},

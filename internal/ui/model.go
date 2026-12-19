@@ -50,35 +50,131 @@ func scopeSummary(scope app.Scope) string {
 	return fmt.Sprintf("%s · %d 项", scope.Type, len(scope.Entries))
 }
 
-func displayChanges(before, after app.Scope, scope string) []app.Change {
-	var changes []app.Change
+// changeRow 是差异表的一行；mark 为 0 表示这一行没有变化，只在「全部」时出现。
+type changeRow struct {
+	scope, label, before, after string
+	mark                        rune
+}
+
+const (
+	markAdded   = '+'
+	markRemoved = '−'
+	markChanged = '△'
+)
+
+// scopeRows 按原始位置逐项比较两个范围，未变化的行也保留；变化判定沿用业务层的规则。
+func scopeRows(before, after app.Scope, scope string) []changeRow {
+	var rows []changeRow
+	changed := false
+	add := func(kind, from, to string) {
+		mark := markChanged
+		switch {
+		case from == "（无此项）":
+			mark = markAdded
+		case to == "（无此项）":
+			mark = markRemoved
+		}
+		changed = true
+		rows = append(rows, changeRow{scope: scope, label: kind, before: from, after: to, mark: mark})
+	}
 	if before.Exists != after.Exists {
-		changes = append(changes, app.Change{Kind: "存在性", Scope: scope, Before: strconv.FormatBool(before.Exists), After: strconv.FormatBool(after.Exists)})
+		add("存在性", strconv.FormatBool(before.Exists), strconv.FormatBool(after.Exists))
 	}
 	if before.Type != after.Type {
-		changes = append(changes, app.Change{Kind: "注册表类型", Scope: scope, Before: before.Type, After: after.Type})
+		add("注册表类型", before.Type, after.Type)
 	}
 	length := max(len(before.Entries), len(after.Entries))
 	for position := 0; position < length; position++ {
-		change := app.Change{Kind: fmt.Sprintf("原始位置 %d", position+1), Scope: scope, Before: "（无此项）", After: "（无此项）"}
+		from, to := "（无此项）", "（无此项）"
 		if position < len(before.Entries) {
-			change.Before = entryText(before.Entries[position])
+			from = entryText(before.Entries[position])
 		}
 		if position < len(after.Entries) {
-			change.After = entryText(after.Entries[position])
+			to = entryText(after.Entries[position])
 		}
+		mark := rune(0)
 		if position >= len(before.Entries) || position >= len(after.Entries) || before.Entries[position].Text != after.Entries[position].Text {
-			changes = append(changes, change)
+			mark = markChanged
+			changed = true
 		}
+		rows = append(rows, changeRow{scope: scope, label: fmt.Sprintf("原始位置 %d", position+1), before: from, after: to, mark: mark})
 	}
 	// Text 用于展示而非恢复；即便条目列表不完整，也不能把可见差异误报为无变化。
-	if len(changes) == 0 && before.Text != after.Text {
-		changes = append(changes, app.Change{Kind: "原值", Scope: scope, Before: before.Text, After: after.Text})
+	if !changed && before.Text != after.Text {
+		add("原值", before.Text, after.Text)
 	}
 	if before.RawDigest != "" && after.RawDigest != "" && before.RawDigest != after.RawDigest {
-		changes = append(changes, app.Change{Kind: "原始字节", Scope: scope, Before: fmt.Sprintf("%d 字节 · %s", before.RawSize, before.RawDigest), After: fmt.Sprintf("%d 字节 · %s", after.RawSize, after.RawDigest)})
+		add("原始字节", fmt.Sprintf("%d 字节 · %s", before.RawSize, before.RawDigest), fmt.Sprintf("%d 字节 · %s", after.RawSize, after.RawDigest))
+	}
+	return rows
+}
+
+func displayChanges(before, after app.Scope, scope string) []app.Change {
+	var changes []app.Change
+	for _, row := range scopeRows(before, after, scope) {
+		if row.mark != 0 {
+			changes = append(changes, app.Change{Kind: row.label, Scope: scope, Before: row.before, After: row.after})
+		}
 	}
 	return changes
+}
+
+// previewRows 把业务层的恢复预览转成差异行：条目数量按增减给 +/−，其余按修改处理。
+func previewRows(changes []app.Change) []changeRow {
+	rows := make([]changeRow, 0, len(changes))
+	for _, change := range changes {
+		mark := markChanged
+		if change.Kind == "条目数量" {
+			old, oldOK := trailingCount(change.Before)
+			next, nextOK := trailingCount(change.After)
+			switch {
+			case !oldOK || !nextOK || old == next:
+				mark = 0
+			case old == 0:
+				mark = markAdded
+			case next == 0:
+				mark = markRemoved
+			}
+		}
+		rows = append(rows, changeRow{scope: scopeName(change.Scope), label: change.Kind, before: change.Before, after: change.After, mark: mark})
+	}
+	return rows
+}
+
+func trailingCount(text string) (int, bool) {
+	index := strings.LastIndex(text, " × ")
+	if index < 0 {
+		return 0, false
+	}
+	count, err := strconv.Atoi(text[index+len(" × "):])
+	return count, err == nil
+}
+
+func scopeName(scope string) string {
+	switch scope {
+	case "user":
+		return "用户"
+	case "system":
+		return "系统"
+	}
+	return scope
+}
+
+// positionLabel 把业务层的「原始位置 N」换成更短的「第 N 项」。
+func positionLabel(kind string) string {
+	if position, ok := strings.CutPrefix(kind, "原始位置 "); ok {
+		return "第 " + position + " 项"
+	}
+	return kind
+}
+
+// clockTime 只取时分秒，用于结果卡上的完成时间。
+func clockTime(value string) string {
+	parsed, err := time.Parse(time.RFC3339Nano, value)
+	if err != nil {
+		return ""
+	}
+	return parsed.Local().Format("15:04:05")
 }
 
 func validateDraft(settings app.Settings) error {

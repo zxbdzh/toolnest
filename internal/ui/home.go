@@ -54,7 +54,8 @@ func (controller *Controller) homeProtection(context *native.Context) {
 				native.Text(context, "当前环境").FontSize(sectionSize(context)).FontWeight(500)
 				swapText(context, "home-summary", summary).FontSize(controlTextSize(context)).TextColor(theme.TextMuted).SingleLine().Tooltip(summary)
 			})
-			if primaryButton(context, "立即备份", controlOptions{key: "home-backup", label: "备份当前环境", icon: backupIcon, disabled: controller.busy()}).Clicked() {
+			// 胶囊里已有本页主操作「立即备份」，卡片里的同名入口降为次级，避免一屏两个主按钮。
+			if secondaryButton(context, "立即备份", controlOptions{key: "home-backup", label: "备份当前环境", icon: backupIcon, disabled: controller.busy()}).Clicked() {
 				controller.launch("创建快照", controller.actions.Backup)
 			}
 		})
@@ -65,7 +66,11 @@ func (controller *Controller) homeProtection(context *native.Context) {
 			if controller.view.Settings.ScheduleEnabled {
 				status += " · " + frequency
 			}
-			swapText(context, "home-schedule", "自动备份 · "+status).FontSize(controlTextSize(context)).TextColor(theme.TextMuted).Grow(1).MinWidth(0).SingleLine().Tooltip(status)
+			schedule := swapText(context, "home-schedule", "自动备份 · "+status).FontSize(controlTextSize(context)).TextColor(theme.TextMuted).Tooltip(status)
+			if width, _ := context.Size(); width >= 900 {
+				// 宽窗由这一项把两个入口推到右边；窄窗按内容换行，不截断。
+				schedule.Grow(1).MinWidth(0).SingleLine()
+			}
 			if quietButton(context, "查看 PATH", controlOptions{icon: chevronRightIcon}).Clicked() {
 				controller.page, controller.tab = "path", 0
 			}

@@ -13,38 +13,35 @@ func sidebarWidth(width float32) float32 {
 	return 208
 }
 
+// navEntry 是侧栏的一个入口：page 是页面，tab 是 PATH 工具内的页签。
+type navEntry struct {
+	label, page string
+	tab         int
+	icon        *native.SVG
+}
+
+const navItemHeight = float32(34)
+
 func (controller *Controller) sidebar(context *native.Context, width float32) {
 	theme := context.Theme()
-	// 一块只包实际入口的玻璃卡：主导航与设置、更新分两段，选中底在两段之间连续滑移。
+	// 一块只包实际入口的玻璃卡：按工具分组，选中底在分组之间连续滑移。
 	card := glassSurface(native.Column(context.Key("sidebar")).Width(sidebarWidth(width)-24).
-		Margin(12).Gap(6).Padding(8).AlignSelf(native.Start), 22)
+		Margin(12).Gap(2).Padding(8).AlignSelf(native.Start), 22)
 	card.Children(func() {
-		native.Row(context).Height(40).Gap(9).Padding(0, 12).Margin(0, 0, 4, 0).DragWindow().Children(func() {
-			native.Row(context).Width(28).Height(28).Radius(9).AlignItems(native.Center).Justify(native.Center).
-				Gradient(native.Hex("#7b8da2"), native.Hex("#53677d"), 155).
-				InsetShadow(0, 1, 0, 0, native.Hex("#ffffff").Alpha(0.32)).Children(func() {
-				native.Icon(context, nestIcon).Width(17).Height(17).TextColor(native.Hex("#ffffff"))
+		native.Row(context).Height(40).Gap(9).Padding(0, 8).Margin(0, 0, 6, 0).DragWindow().Children(func() {
+			native.Row(context).Width(28).Height(28).Radius(8).AlignItems(native.Center).Justify(native.Center).
+				Background(theme.Accent).Children(func() {
+				native.Icon(context, nestIcon).Width(17).Height(17).TextColor(theme.AccentText)
 			})
-			native.Text(context, "ToolNest").FontSize(sectionSize(context)).FontWeight(500)
+			native.Text(context, "ToolNest").FontSize(pageTitleSize(context)).FontWeight(600)
 		})
 		if controller.view.Isolated {
-			native.Text(context, "隔离测试 · 合成数据").FontSize(detailSize(context)).TextColor(theme.Warning).Padding(0, 12, 2, 12).SingleLine()
+			native.Text(context, "隔离测试 · 合成数据").FontSize(detailSize(context)).TextColor(theme.Warning).Padding(0, 8, 2, 8).SingleLine()
 		}
 		var items []native.Element
 		active := -1
-		for _, item := range []struct {
-			label, page string
-			tab         int
-			icon        *native.SVG
-		}{
-			{"概览", "home", 0, homeIcon},
-			{"PATH 保护", "path", 0, shieldIcon},
-			{"快照", "path", 1, archiveIcon},
-			{"自动备份", "path", 2, backupIcon},
-			{"活动记录", "path", 3, recordsIcon},
-			{"桌面切换", "desktop", 0, desktopIcon},
-		} {
-			selected := controller.page == item.page && (item.page == "home" || controller.tab == item.tab)
+		add := func(item navEntry) {
+			selected := controller.page == item.page && (item.page != "path" || controller.tab == item.tab)
 			button := navigationItem(context, item.label, item.icon, selected)
 			items = append(items, button)
 			if selected {
@@ -54,7 +51,20 @@ func (controller *Controller) sidebar(context *native.Context, width float32) {
 				controller.page, controller.tab = item.page, item.tab
 			}
 		}
-		native.Row(context).Height(1).Margin(5, 8).Background(theme.Border.Alpha(0.6))
+		sectionLabel(context, "PATH 工具")
+		for _, item := range []navEntry{
+			{"概览", "home", 0, homeIcon},
+			{"PATH 保护", "path", 0, shieldIcon},
+			{"快照", "path", 1, archiveIcon},
+			{"自动备份", "path", 2, backupIcon},
+			{"活动记录", "path", 3, recordsIcon},
+		} {
+			add(item)
+		}
+		sectionLabel(context, "桌面切换工具")
+		add(navEntry{"桌面切换", "desktop", 0, desktopIcon})
+		native.Row(context).Height(1).Margin(6, 8).Background(theme.Border)
+		// 设置与更新保留各自的入口方法，它们会同时定位到对应的设置分类。
 		settings := navigationItem(context, "应用设置", settingsIcon, controller.page == "settings" && controller.settingsSection != 4).Tooltip("应用设置 · Ctrl+,")
 		items = append(items, settings)
 		if settings.Clicked() {
@@ -71,7 +81,7 @@ func (controller *Controller) sidebar(context *native.Context, width float32) {
 				active = len(items) - 2
 			}
 		}
-		native.Text(context, "v"+controller.view.Version).FontSize(detailSize(context)).TextColor(theme.TextMuted).Padding(6, 8, 2, 8).SingleLine()
+		native.Text(context, "v"+controller.view.Version).FontSize(detailSize(context)).TextColor(theme.TextMuted).Padding(6, 10, 2, 10).SingleLine()
 		// 一个连续滑移并按速度拉长的选中底承接页面切换：矩形取当前项的实际布局，子按钮只处理命中与文本。
 		card.Draw(func(painter *native.Painter, bounds native.Rect) {
 			target, visible := float32(0), float32(0)
@@ -82,48 +92,38 @@ func (controller *Controller) sidebar(context *native.Context, width float32) {
 			opacity := card.AnimateTo("active-opacity", visible, native.Animation{Spring: native.SpringOptions{Duration: 200 * time.Millisecond}})
 			// 选中底沿运动方向拉长，像一滴液体滑过去；静止和到位后回到条目高度。
 			stretch := selectionStretch(card.Velocity("active-position")) / 2
-			fill, edge := native.Hex("#ffffff").Alpha(0.7*opacity), native.Hex("#ffffff").Alpha(0.58*opacity)
-			if theme.Dark {
-				fill, edge = native.Hex("#a4b7cd").Alpha(0.18*opacity), native.Hex("#ffffff").Alpha(0.1*opacity)
-			}
-			pill := native.Rect{X: bounds.X + 8, Y: position - stretch, W: bounds.W - 16, H: 40 + 2*stretch}
-			painter.Fill(pill, fill, 15)
-			painter.Stroke(pill, edge, 15, 1)
+			pill := native.Rect{X: bounds.X + 4, Y: position - stretch, W: bounds.W - 8, H: navItemHeight + 2*stretch}
+			painter.Fill(pill, selectionColor(theme).Alpha(0.92*opacity), controlRadius)
+			painter.Stroke(pill, theme.Accent.Alpha(0.22*opacity), controlRadius, 1)
 		})
 	})
 }
 
 func sectionLabel(context *native.Context, label string) {
-	native.Text(context, label).FontSize(detailSize(context)).FontWeight(600).TextColor(context.Theme().TextMuted).
-		Padding(8, 12, 4, 12)
+	native.Text(context, label).FontSize(detailSize(context)).FontWeight(500).TextColor(context.Theme().TextMuted).
+		Padding(10, 10, 4, 10)
 }
 
 func navigationItem(context *native.Context, label string, icon *native.SVG, selected bool) native.Element {
 	theme := context.Theme()
-	button := native.ButtonBase(context.Key("nav-"+label)).Label(label).Tooltip(label).FillWidth().Height(40).
-		Padding(0, 8).Gap(9).Justify(native.Start).Radius(15).AlignItems(native.Center).
+	button := native.ButtonBase(context.Key("nav-"+label)).Label(label).Tooltip(label).FillWidth().Height(navItemHeight).
+		Padding(0, 8).Gap(9).Justify(native.Start).Radius(controlRadius).AlignItems(native.Center).
 		FocusRing(false).Transition(colorTransition(context))
-	iconSize := float32(19)
+	iconSize := float32(17)
 	if width, _ := context.Size(); width < 900 {
-		button.Padding(0, 8).Gap(8)
-		iconSize = 16
+		button.Padding(0, 6).Gap(7)
+		iconSize = 15
 	}
 	color, iconColor := theme.Text, theme.TextMuted
 	base := native.Transparent
 	if selected {
 		iconColor = theme.Accent
-		if theme.Dark {
-			iconColor = native.Hex("#c1d1e3")
-		}
 	}
 	switch {
 	case button.Pressed():
 		base = theme.SurfacePressed
 	case button.Hovered() && !selected:
-		base = native.Hex("#ffffff").Alpha(0.4)
-		if theme.Dark {
-			base = native.Hex("#ffffff").Alpha(0.06)
-		}
+		base = raisedColor(theme).Alpha(0.55)
 	}
 	button.Background(base)
 	pressScale := float32(1)
@@ -132,8 +132,9 @@ func navigationItem(context *native.Context, label string, icon *native.SVG, sel
 	}
 	button.AnimatePose(native.Pose{Scale: pressScale}, native.Animation{Spring: native.SpringOptions{Duration: 180 * time.Millisecond}})
 	if button.FocusVisible() {
+		// 键盘焦点画 2px 内描边；鼠标点击不显示。
 		button.Draw(func(painter *native.Painter, bounds native.Rect) {
-			painter.Fill(native.Rect{X: bounds.X + 2, Y: bounds.Y + 7, W: 3, H: max(12, bounds.H-14)}, theme.Accent, 1.5)
+			painter.Stroke(native.Rect{X: bounds.X + 1, Y: bounds.Y + 1, W: bounds.W - 2, H: bounds.H - 2}, theme.Accent, controlRadius-1, 2)
 		})
 	}
 	button.Children(func() {

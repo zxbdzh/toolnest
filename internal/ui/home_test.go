@@ -123,8 +123,8 @@ func TestHomeNavigationFitsThemesAndDPI(t *testing.T) {
 func TestNeutralPaletteUsesReadableText(t *testing.T) {
 	light := refinedTheme(native.LightTheme())
 	dark := refinedTheme(native.DarkTheme())
-	if light.Accent != native.Hex("#52697f") || dark.Accent != native.Hex("#718da8") {
-		t.Fatal("primary actions must use the restrained slate accent")
+	if light.Accent != native.Hex("#2a6bf2") || dark.Accent != native.Hex("#6fa3ff") {
+		t.Fatal("primary actions must use the clear blue accent")
 	}
 	for _, theme := range []*native.Theme{&light, &dark} {
 		luminance := func(color native.Color) float64 {
@@ -143,15 +143,15 @@ func TestNeutralPaletteUsesReadableText(t *testing.T) {
 			t.Fatalf("muted text contrast %.2f is below 4.5", contrast)
 		}
 	}
-	if dark.AccentText != native.Hex("#ffffff") || panelColor(&dark) != native.Hex("#232629") {
+	if dark.AccentText != native.Hex("#0b1220") || panelColor(&dark) != native.Hex("#1a1f28") {
 		t.Fatal("dark theme lost legible primary buttons or opaque panels")
 	}
-	if light.Font != misansFamily || light.FontSize != 14 {
+	if light.Font != misansFamily || light.FontSize != 13.5 {
 		t.Fatal("embedded MiSans typography lost its standard size scale")
 	}
 	compact := refinedTheme(native.LightTheme(), app.Settings{TextSize: "compact"})
 	comfortable := refinedTheme(native.LightTheme(), app.Settings{TextSize: "comfortable"})
-	if compact.FontSize != 13 || comfortable.FontSize != 16 {
+	if compact.FontSize != 12.5 || comfortable.FontSize != 15 {
 		t.Fatal("text size settings no longer map to three readable scales")
 	}
 }
@@ -191,7 +191,7 @@ func TestSnapshotListKeepsEveryRowAndFillsRemainder(t *testing.T) {
 	controller := New(actions)
 	controller.page, controller.tab = "path", 1
 	tester := native.NewTester(controller.render, 1180, 780)
-	for _, label := range []string{"查看快照 snapshot-1", "查看快照 snapshot-2", "查看快照 snapshot-3", "快照库"} {
+	for _, label := range []string{"查看快照 snapshot-1", "查看快照 snapshot-2", "查看快照 snapshot-3", "3 份可用", "选择多份"} {
 		if !tester.HasText(label) {
 			t.Fatalf("snapshot list lost %q", label)
 		}
@@ -213,11 +213,15 @@ func TestSnapshotHasExplicitAccessibleDetailAction(t *testing.T) {
 			t.Fatalf("wide snapshot detail was not displayed at width %d", width)
 		}
 		if width < 900 {
-			if err := tester.Click("打开所选快照"); err != nil {
+			// 窄窗单击一行直接进入详情，返回按钮回到列表。
+			if !controller.snapshotDetailOpen || !tester.HasText("恢复快照…") {
+				t.Fatalf("narrow snapshot detail was not displayed at width %d", width)
+			}
+			if err := tester.Click("返回快照列表"); err != nil {
 				t.Fatal(err)
 			}
-			if !tester.HasText("恢复快照…") {
-				t.Fatalf("narrow snapshot detail was not displayed at width %d", width)
+			if controller.snapshotDetailOpen {
+				t.Fatalf("back did not return to the list at width %d", width)
 			}
 		}
 	}
@@ -230,10 +234,11 @@ func TestSharedSurfaceAndTypographyStayConsistent(t *testing.T) {
 	for _, theme := range []*native.Theme{&light, &dark} {
 		content, panel := contentColor(theme), panelColor(theme)
 		if content.A != 255 || panel.A != 255 {
-			t.Fatal("workspace and grouped surfaces must remain opaque")
+			t.Fatal("window bottom and grouped rows must remain opaque")
 		}
-		if math.Abs(float64(content.R)-float64(panel.R)) > 5 || math.Abs(float64(content.G)-float64(panel.G)) > 5 || math.Abs(float64(content.B)-float64(panel.B)) > 5 {
-			t.Fatal("grouped surfaces must stay close to the continuous workspace")
+		// 分组行只比窗口底亮一档，差值保持在一条细边的量级内。
+		if panel.R <= content.R || panel.R-content.R > 16 || panel.G <= content.G || panel.G-content.G > 16 || panel.B <= content.B || panel.B-content.B > 16 {
+			t.Fatal("grouped rows must stay one step above the window bottom")
 		}
 	}
 	if light.Spacing != 4 || light.Radius != controlRadius || controlHeight != 32 {

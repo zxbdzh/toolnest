@@ -13,9 +13,9 @@ func TestTextSizeSettingRendersThreeScales(t *testing.T) {
 		name string
 		size float32
 	}{
-		{"compact", 13},
-		{"standard", 14},
-		{"comfortable", 16},
+		{"compact", 12.5},
+		{"standard", 13.5},
+		{"comfortable", 15},
 	} {
 		actions := fixture()
 		actions.state.Settings.TextSize = scale.name
@@ -45,7 +45,7 @@ func TestOldConfigUsesStandardTextSize(t *testing.T) {
 		t.Fatalf("old settings without text size must stay valid: %v", err)
 	}
 	theme := refinedTheme(native.LightTheme(), settings)
-	if theme.FontSize != 14 {
-		t.Fatalf("old settings render %v, want standard 14", theme.FontSize)
+	if theme.FontSize != 13.5 {
+		t.Fatalf("old settings render %v, want standard 13.5", theme.FontSize)
 	}
 }

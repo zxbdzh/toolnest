@@ -14,27 +14,30 @@ import (
 
 // Controller 的状态归 UI 线程所有；New 不启动窗口、托盘或后台业务服务。
 type Controller struct {
-	actions            app.Actions
-	window             windowControls
-	view               app.View
-	events             chan func()
-	pending            string
-	localError         string
-	page               string
-	settingsSection    int
-	tab                int
-	narrowScope        int
-	split              float32
-	snapshotSplit      float32
-	panes              [2]pathPane
-	pathLists          [2]native.ListState
-	snapshotPanes      [2]pathPane
-	snapshotLists      [2]native.ListState
-	snapshotQuery      string
-	snapshotList       native.ListState
-	snapshotSelected   int
-	snapshotID         string
-	snapshotTab        int
+	actions          app.Actions
+	window           windowControls
+	view             app.View
+	events           chan func()
+	pending          string
+	localError       string
+	page             string
+	settingsSection  int
+	tab              int
+	narrowScope      int
+	split            float32
+	snapshotSplit    float32
+	panes            [2]pathPane
+	pathLists        [2]native.ListState
+	snapshotPanes    [2]pathPane
+	snapshotLists    [2]native.ListState
+	snapshotQuery    string
+	snapshotList     native.ListState
+	snapshotSelected int
+	snapshotID       string
+	snapshotTab      int
+	// multiSelect 为真时快照行出现复选框；changesMode 0 是只看差异，1 是全部。
+	multiSelect        bool
+	changesMode        int
 	snapshotDetailOpen bool
 	checked            map[string]bool
 	recordQuery        string
@@ -72,6 +75,7 @@ type Controller struct {
 	resultShown        app.OperationResult
 	systemDark         bool
 	pageScrolls        map[string]*native.ScrollState
+	tableWidths        map[string]*float32
 }
 
 // New 创建可嵌入主代理窗口的界面。actions.View 必须提供线程安全的只读副本。
@@ -84,6 +88,19 @@ func New(actions app.Actions) *Controller {
 		snapshotPanes: [2]pathPane{{selected: -1}, {selected: -1}},
 		checked:       make(map[string]bool), closeChoice: "tray", initialBackup: true,
 	}
+}
+
+// tableWidth 返回某张表格所在分栏的宽度记录：上一帧量到的值让宽窗下的表格铺满分栏。
+func (controller *Controller) tableWidth(key string) *float32 {
+	if controller.tableWidths == nil {
+		controller.tableWidths = make(map[string]*float32)
+	}
+	width, ok := controller.tableWidths[key]
+	if !ok {
+		width = new(float32)
+		controller.tableWidths[key] = width
+	}
+	return width
 }
 
 // Content 返回纯 Go 绘制内容，不创建 WebView，不接管主程序的服务生命周期。
@@ -316,38 +333,41 @@ func (controller *Controller) renderTheme() *native.Theme {
 	return &theme
 }
 
+// pageTitle 是胶囊左侧的页面标题。
+func (controller *Controller) pageTitle() string {
+	switch controller.page {
+	case "settings":
+		return "设置"
+	case "home":
+		return "概览"
+	case "desktop":
+		return "桌面切换"
+	}
+	return []string{"PATH 保护", "快照", "自动备份", "活动记录"}[min(max(controller.tab, 0), 3)]
+}
+
 func (controller *Controller) topbar(context *native.Context, width, scrollY float32) {
 	theme := context.Theme()
 	height := toolbarHeight(scrollY)
-	// 工具栏是悬浮玻璃胶囊：标题、操作和窗口按钮都在胶囊里，随页面滚动收窄。
+	// 工具栏是悬浮玻璃胶囊：左侧页面标题，右侧该页主操作和窗口按钮，随页面滚动收窄。
 	bar := glassSurface(native.Row(context.Key("topbar")).Absolute().Left(toolbarMargin).Top(toolbarMargin).Right(toolbarMargin).
 		Height(height).Padding((height-controlHeight)/2, contentInset(width)).Gap(8).AlignItems(native.Center).DragWindow(), height/2)
 	bar.Children(func() {
-		title := "PATH 保护"
-		if controller.tab == 1 {
-			title = "快照"
-		} else if controller.tab == 2 {
-			title = "自动备份"
-		} else if controller.tab == 3 {
-			title = "活动记录"
+		native.Text(context, controller.pageTitle()).FontSize(pageTitleSize(context)).FontWeight(600).Grow(1).MinWidth(0).SingleLine().TextColor(theme.Text)
+		refresh, backup := "刷新 PATH", "立即备份"
+		if width < 580 {
+			refresh, backup = "刷新", "备份"
 		}
-		if controller.page == "settings" {
-			title = "设置"
-		} else if controller.page == "home" {
-			title = "概览"
-		} else if controller.page == "desktop" {
-			title = "桌面切换"
-		}
-		native.Text(context, title).FontSize(pageTitleSize(context)).FontWeight(500).Grow(1).MinWidth(0).SingleLine().TextColor(theme.Text)
-		if controller.page == "path" {
-			refresh, backup := "刷新 PATH", "立即备份"
-			if width < 580 {
-				refresh, backup = "刷新", "备份"
+		// 每页一个主操作：PATH 保护是刷新，概览和快照是备份；其余页面只有窗口按钮。
+		if controller.page == "home" || controller.page == "path" && controller.tab < 2 {
+			refreshKind, backupKind := buttonQuiet, buttonPrimary
+			if controller.page == "path" && controller.tab == 0 {
+				refreshKind, backupKind = buttonPrimary, buttonQuiet
 			}
-			if quietButton(context, refresh, controlOptions{key: "refresh", label: "刷新 PATH", icon: refreshIcon, disabled: controller.busy()}).Clicked() {
+			if controlButton(context, refreshKind, refresh, controlOptions{key: "refresh", label: "刷新 PATH", icon: refreshIcon, disabled: controller.busy()}).Clicked() {
 				controller.launch("读取 PATH", controller.actions.Refresh)
 			}
-			if primaryButton(context, backup, controlOptions{key: "backup", label: "立即备份", icon: backupIcon, disabled: controller.busy()}).Clicked() {
+			if controlButton(context, backupKind, backup, controlOptions{key: "backup", label: "立即备份", icon: backupIcon, disabled: controller.busy()}).Clicked() {
 				controller.launch("创建快照", controller.actions.Backup)
 			}
 		}
@@ -380,30 +400,142 @@ func (controller *Controller) feedback(context *native.Context) {
 	}
 }
 
+// footer 是浮在正文下沿的玻璃底栏：有操作结果时是结果卡，否则只在有状态时出现一条细栏。
 func (controller *Controller) footer(context *native.Context) {
+	result := controller.view.Result
+	present := result.ID != "" && result.ID != controller.dismissedResult
+	// 结果卡只在没有错误、忙碌和新状态时展开；否则退回细栏，结果入口仍在。
+	if present && controller.feedbackKind() != "error" && controller.statusText() == "" {
+		controller.resultCard(context, result)
+		return
+	}
+	controller.statusFooter(context, present)
+}
+
+// resultCard 是操作完成后的结果卡：对勾、标题和时间、范围统计，右侧是查看快照、结果详情和收起。
+func (controller *Controller) resultCard(context *native.Context, result app.OperationResult) {
+	theme := context.Theme()
+	width, _ := context.Size()
+	success := result.Outcome == "success"
+	tint := theme.Accent
+	if !success {
+		tint = theme.Danger
+	}
+	glassSurface(native.Row(context.Key("footer")).FillWidth().MinHeight(60).
+		Margin(0, 12, 12, 0).Padding(10, contentInset(width-sidebarWidth(width))).Gap(12).AlignItems(native.Center).Wrap(), 20).Children(func() {
+		native.Row(context).Width(30).Height(30).Radius(15).AlignItems(native.Center).Justify(native.Center).Background(tint).Children(func() {
+			if success {
+				native.Icon(context, checkIcon).Width(16).Height(16).TextColor(theme.AccentText)
+			} else {
+				native.Text(context, "!").FontWeight(600).TextColor(theme.AccentText)
+			}
+		})
+		native.Column(context).Grow(1).MinWidth(0).Gap(2).Children(func() {
+			native.Row(context).Gap(8).AlignItems(native.Center).Children(func() {
+				swapText(context, "footer-result", result.Title).FontSize(controlTextSize(context)).FontWeight(500).SingleLine().Role(native.RoleStatus).Tooltip(result.Message)
+				if at := controller.resultTime(result); at != "" {
+					native.Text(context, at).FontSize(detailSize(context)).TextColor(theme.TextMuted).SingleLine()
+				}
+			})
+			native.Row(context).Gap(16).Children(func() {
+				for _, stat := range controller.resultStats(result) {
+					native.Text(context, stat).FontSize(detailSize(context)).TextColor(theme.TextMuted).SingleLine()
+				}
+			})
+		})
+		controller.resultActions(context, result)
+	})
+}
+
+// resultTime 取这次操作完成的时间：优先用执行记录，其次用快照的创建时间。
+func (controller *Controller) resultTime(result app.OperationResult) string {
+	for _, record := range controller.view.Records {
+		if record.Result != nil && record.Result.ID == result.ID {
+			return clockTime(record.FinishedAt)
+		}
+	}
+	for _, snapshot := range controller.view.Snapshots {
+		if snapshot.ID == result.SnapshotID {
+			return clockTime(snapshot.CreatedAt)
+		}
+	}
+	return ""
+}
+
+// resultStats 是结果卡第二行的范围统计：恢复给各范围的实际结果，备份给两项的条目数。
+func (controller *Controller) resultStats(result app.OperationResult) []string {
+	var stats []string
+	for _, scope := range result.Scopes {
+		stats = append(stats, scope.Name+" "+scope.Status)
+	}
+	if len(stats) == 0 && result.SnapshotID != "" {
+		for _, snapshot := range controller.view.Snapshots {
+			if snapshot.ID == result.SnapshotID {
+				stats = append(stats, fmt.Sprintf("用户 PATH %d 项", len(snapshot.User.Entries)), fmt.Sprintf("系统 PATH %d 项", len(snapshot.System.Entries)))
+			}
+		}
+	}
+	if len(stats) == 0 && result.Message != "" {
+		stats = append(stats, result.Message)
+	}
+	return stats
+}
+
+// resultActions 是结果入口：查看本次快照、结果详情和收起；结果卡和细栏共用。
+func (controller *Controller) resultActions(context *native.Context, result app.OperationResult) {
+	if result.SnapshotID != "" && result.Outcome == "success" {
+		label := "查看本次快照"
+		if result.Operation == "恢复 PATH" {
+			label = "查看恢复结果"
+		}
+		snapshotButton := secondaryButton(context, label, controlOptions{key: "footer-result-snapshot", icon: archiveIcon})
+		clicked := snapshotButton.Clicked()
+		if clicked && result.Operation != "恢复 PATH" {
+			controller.openSnapshot(result.SnapshotID)
+		}
+		controller.infoBubble(context, snapshotButton, "footer-result-snapshot", clicked && result.Operation == "恢复 PATH", func() {
+			controller.resultShown = result
+			controller.openModal("operation-result")
+		})
+	}
+	resultDetail := quietButton(context, "结果详情", controlOptions{icon: eyeIcon})
+	controller.infoBubble(context, resultDetail, "footer-result", resultDetail.Clicked(), func() {
+		controller.resultShown = result
+		controller.openModal("operation-result")
+	})
+	if quietButton(context, "收起", controlOptions{label: "收起操作结果"}).Clicked() {
+		controller.dismissedResult = result.ID
+	}
+}
+
+// statusText 是细栏左侧的状态文字：忙碌优先，其次是业务状态；与结果回执重复的只留结果。
+func (controller *Controller) statusText() string {
+	status := controller.view.Busy
+	if controller.pending != "" {
+		status = controller.pending
+	}
+	if status != "" || controller.view.Status == "就绪" {
+		return status
+	}
+	status = controller.view.Status
+	previous := controller.view.Result
+	if previous.ID != "" && (status == previous.Title || status == previous.Message || previous.Operation != "" && strings.HasPrefix(status, previous.Operation)) {
+		return ""
+	}
+	return status
+}
+
+// statusFooter 没有结果卡时的细栏，只在有状态、错误、更新或未保存设置时出现。
+func (controller *Controller) statusFooter(context *native.Context, result bool) {
 	kind := controller.feedbackKind()
 	update := kind != "update" && controller.updateMessage() != "" && !(controller.page == "settings" && controller.settingsSection == 4)
-	result := controller.view.Result.ID != "" && controller.view.Result.ID != controller.dismissedResult
-	duplicateResultStatus := false
 	err := controller.view.Error
 	if controller.localError != "" {
 		err = controller.localError
 	}
 	hiddenError := kind != "error" && (err != "" || len(controller.view.Problems) > 0)
 	draft := controller.draft != controller.base && controller.page != "settings" && !(controller.page == "path" && controller.tab == 2)
-	status := controller.view.Busy
-	if controller.pending != "" {
-		status = controller.pending
-	}
-	if status == "" && controller.view.Status != "就绪" {
-		status = controller.view.Status
-		previousResult := controller.view.Result
-		// 仅去掉同一次备份／恢复的重复回执，后续连接测试和设置保存仍需明确反馈。
-		if previousResult.ID != "" && (status == previousResult.Title || status == previousResult.Message || previousResult.Operation != "" && strings.HasPrefix(status, previousResult.Operation)) {
-			status = ""
-			duplicateResultStatus = true
-		}
-	}
+	status := controller.statusText()
 	if status == "" && !update && !result && !hiddenError && !draft {
 		return
 	}
@@ -412,10 +544,6 @@ func (controller *Controller) footer(context *native.Context) {
 		Margin(0, 12, 12, 0).Padding(4, contentInset(width-sidebarWidth(width))).Gap(6).Wrap(), 20).Children(func() {
 		if status != "" {
 			swapText(context, "footer-status", status).FontSize(detailSize(context)).TextColor(context.Theme().TextMuted).SingleLine().Grow(1).MinWidth(0).Role(native.RoleStatus)
-		} else if result && duplicateResultStatus && kind != "error" {
-			// 只有业务状态是同一次操作的重复回执时，才在状态栏保留结果标题；
-			// 错误优先级和后续连接测试回执都不会被旧结果文字挤掉。
-			swapText(context, "footer-result", controller.view.Result.Title).FontSize(detailSize(context)).TextColor(context.Theme().Text).SingleLine().Grow(1).MinWidth(0).Role(native.RoleStatus).Tooltip(controller.view.Result.Message)
 		} else {
 			native.Spacer(context)
 		}
@@ -430,26 +558,7 @@ func (controller *Controller) footer(context *native.Context) {
 			})
 		}
 		if result {
-			resultDetail := quietButton(context, "结果详情", controlOptions{icon: eyeIcon})
-			controller.infoBubble(context, resultDetail, "footer-result", resultDetail.Clicked(), func() {
-				controller.resultShown = controller.view.Result
-				controller.openModal("operation-result")
-			})
-			if resultSnapshot := controller.view.Result; resultSnapshot.SnapshotID != "" && resultSnapshot.Outcome == "success" {
-				label := "查看本次快照"
-				if resultSnapshot.Operation == "恢复 PATH" {
-					label = "查看恢复结果"
-				}
-				snapshotButton := quietButton(context, label, controlOptions{key: "footer-result-snapshot", icon: archiveIcon})
-				clicked := snapshotButton.Clicked()
-				if clicked && resultSnapshot.Operation != "恢复 PATH" {
-					controller.openSnapshot(resultSnapshot.SnapshotID)
-				}
-				controller.infoBubble(context, snapshotButton, "footer-result-snapshot", clicked && resultSnapshot.Operation == "恢复 PATH", func() {
-					controller.resultShown = resultSnapshot
-					controller.openModal("operation-result")
-				})
-			}
+			controller.resultActions(context, controller.view.Result)
 		}
 		if update {
 			if quietButton(context, "查看更新", controlOptions{icon: updateIcon}).Clicked() {
@@ -459,11 +568,6 @@ func (controller *Controller) footer(context *native.Context) {
 		if draft {
 			if quietButton(context, "设置未保存", controlOptions{}).Clicked() {
 				controller.ShowSettings()
-			}
-		}
-		if result {
-			if quietButton(context, "收起", controlOptions{label: "收起操作结果"}).Clicked() {
-				controller.dismissedResult = controller.view.Result.ID
 			}
 		}
 	})

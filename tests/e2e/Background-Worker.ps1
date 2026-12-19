@@ -278,6 +278,8 @@ public static class BackgroundDesktop {
   $protection=@($protected|ForEach-Object {Get-Content -LiteralPath $_.FullName -Raw -Encoding UTF8|ConvertFrom-Json}|Where-Object reason -eq 'before-restore')
   if($protection.Count-ne 1){throw 'Restore omitted the protection snapshot'}
   $result.restoreCancelledWithoutWrite=$true;$result.userRestoreAndProtectionPassed=$true
+  # 平时单击只看详情；先进入「选择多份」，复选框才出现。
+  Invoke-Control '选择多份';Capture-Page 'snapshot-select'
   Invoke-Control ('选择快照 '+$saved.id)
   Invoke-Control '删除选中 (1)';Invoke-Control '取消'
   if(!(Test-Path -LiteralPath $homeSnapshots[0].FullName)){throw 'Cancelled deletion removed a snapshot'}
@@ -296,7 +298,7 @@ public static class BackgroundDesktop {
   Invoke-Control 'PATH 保护';Capture-Page 'current-dark'
   Invoke-Control '快照';Capture-Page 'snapshots-dark'
   Invoke-Control '概览';Capture-Page 'home-dark'
-  $result.pages=@('home-light','home-empty-light','home-dark','proxy-settings','path-search','current','snapshots','snapshots-dark','snapshot-comparison','restore-preview','schedule','schedule-dirty','settings-light','settings-dark','current-dark')
+  $result.pages=@('home-light','home-empty-light','home-dark','proxy-settings','path-search','current','snapshots','snapshots-dark','snapshot-comparison','restore-preview','snapshot-select','schedule','schedule-dirty','settings-light','settings-dark','current-dark')
   $result.themesPersisted=@('light','dark')
   $result.scheduleSaved=$true
   Invoke-Control '关闭窗口'
