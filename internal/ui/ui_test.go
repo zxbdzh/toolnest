@@ -638,6 +638,8 @@ func TestNativeRenderReview(t *testing.T) {
 		{"desktop-narrow", 620, 520, false, "desktop", 0, 0},
 		{"home-error", 1180, 780, false, "home", 0, 0},
 		{"home-result", 1180, 780, false, "home", 0, 0},
+		{"home-result-tray", 620, 520, false, "home", 0, 0},
+		{"home-result-tray-update", 620, 520, true, "home", 0, 0},
 	} {
 		actions := fixture()
 		if screen.page == "settings" {
@@ -743,11 +745,18 @@ func TestNativeRenderReview(t *testing.T) {
 				}
 			}
 		}
-		// 两张反馈预览分别展示错误浮层和结果底栏，确认玻璃胶囊在有状态时也成立。
+		// 分别检查错误提示、正常结果卡和托盘不可用时的紧凑回执。
 		if screen.name == "home-error" {
 			actions.state.Error = "读取 PATH 失败：注册表不可访问"
 		}
-		if screen.name == "home-result" {
+		if strings.HasPrefix(screen.name, "home-result-tray") {
+			actions.state.Settings.TextSize = "comfortable"
+			actions.state.Error = "系统托盘暂不可用"
+		}
+		if screen.name == "home-result-tray-update" {
+			actions.state.Update = app.Update{State: "ready", Available: "0.1.8"}
+		}
+		if strings.HasPrefix(screen.name, "home-result") {
 			actions.state.Result = app.OperationResult{ID: "result-1", Operation: "创建快照", Outcome: "success", Title: "快照已保存", Message: "已创建快照 snapshot-2", SnapshotID: "snapshot-2"}
 		}
 		// 三页交付截图展示安静的常态；操作反馈仅在状态栏提供入口，不在预览夹具里预置回执。
@@ -759,6 +768,9 @@ func TestNativeRenderReview(t *testing.T) {
 		}
 		if screen.name == "snapshots-selected" {
 			controller.snapshotID = "snapshot-2"
+		}
+		if screen.name == "snapshots-no-match" {
+			controller.snapshotQuery = "snapshot-404"
 		}
 		if screen.name == "snapshots-select" {
 			controller.multiSelect, controller.checked["snapshot-2"] = true, true

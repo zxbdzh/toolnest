@@ -249,7 +249,7 @@ func emptyState(context *native.Context, title, detail string) {
 // 托盘在无 Explorer 的测试桌面不可用，不代表 PATH 失败；技术原文保留在详情。
 func errorSummary(detail string) string {
 	if strings.Contains(detail, "托盘暂不可用") || strings.Contains(detail, "托盘不可用") || strings.Contains(strings.ToLower(detail), "notification-area") {
-		return "系统托盘暂不可用 · 后台任务继续运行，可重新打开 ToolNest"
+		return "系统托盘暂不可用，后台任务继续运行"
 	}
 	for _, separator := range []string{"\n", ": ", "："} {
 		if prefix, _, found := strings.Cut(detail, separator); found && prefix != "" {

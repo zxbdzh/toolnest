@@ -549,6 +549,10 @@ func (controller *Controller) statusFooter(context *native.Context, result bool)
 	hiddenError := kind != "error" && (err != "" || len(controller.view.Problems) > 0)
 	draft := controller.draft != controller.base && controller.page != "settings" && controller.page != "updates" && !(controller.page == "path" && controller.tab == 2)
 	status := controller.statusText()
+	// 托盘等提示使结果卡收窄时，仍要保留标题；新状态和待处理的数据问题优先。
+	if result && status == "" && controller.localError == "" && len(controller.view.Problems) == 0 {
+		status = controller.view.Result.Title
+	}
 	if status == "" && !update && !result && !hiddenError && !draft {
 		return
 	}
@@ -556,7 +560,8 @@ func (controller *Controller) statusFooter(context *native.Context, result bool)
 	glassSurface(native.Row(context.Key("footer")).FillWidth().MinHeight(36).
 		Margin(0, 12, 12, 0).Padding(4, contentInset(width-sidebarWidth(width))).Gap(6).Wrap(), 20).Children(func() {
 		if status != "" {
-			swapText(context, "footer-status", status).FontSize(detailSize(context)).TextColor(context.Theme().TextMuted).SingleLine().Grow(1).MinWidth(0).Role(native.RoleStatus)
+			// 窄窗同时有更新和结果入口时让按钮换行，别把回执挤到只剩省略号。
+			swapText(context, "footer-status", status).FontSize(detailSize(context)).TextColor(context.Theme().TextMuted).SingleLine().Grow(1).MinWidth(6 * detailSize(context)).Role(native.RoleStatus)
 		} else {
 			native.Spacer(context)
 		}
