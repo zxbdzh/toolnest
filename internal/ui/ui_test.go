@@ -117,12 +117,29 @@ func TestDiffRetainsOrderDuplicatesAndEmpty(t *testing.T) {
 	}
 }
 
+func TestDiffMarksMissingPositionsNotPlaceholderText(t *testing.T) {
+	short := app.Scope{Entries: []app.Entry{{Text: "（无此项）"}}}
+	long := app.Scope{Entries: []app.Entry{{Text: "A"}, {Text: ""}, {Text: "A"}}}
+	for _, tc := range []struct {
+		from, to app.Scope
+		want     rune
+	}{{short, long, '+'}, {long, short, '−'}} {
+		rows := scopeRows(tc.from, tc.to, "用户")
+		if len(rows) != 3 || rows[0].mark != '△' || rows[1].mark != tc.want || rows[2].mark != tc.want {
+			t.Errorf("应按位置存在性区分修改和增减，保留空项和重复项：%+v", rows)
+		}
+	}
+}
+
 func TestDiffReportsInvisibleRawByteChanges(t *testing.T) {
 	before := app.Scope{Exists: true, Type: "REG_SZ", Text: "A", RawDigest: "before", RawSize: 2}
 	after := before
 	after.RawDigest = "after"
 	after.RawSize = 4
 	changes := displayChanges(before, after, "用户")
+	if samePath(before, after) {
+		t.Fatal("原始字节不同时列表不能显示与当前相同")
+	}
 	if len(changes) != 1 || changes[0].Kind != "原始字节" {
 		t.Fatal(changes)
 	}
@@ -372,6 +389,39 @@ func TestPlanAcknowledgementKeepsUnrelatedDraft(t *testing.T) {
 	}
 }
 
+func longRestorePreview(controller *Controller) {
+	controller.openModal("restore")
+	controller.snapshotID, controller.restoreUser, controller.previewReady = "snapshot-1", true, true
+	for i := 1; i <= 24; i++ {
+		controller.preview.Changes = append(controller.preview.Changes, app.Change{
+			Scope: "user", Kind: "条目数量", Before: fmt.Sprintf("路径%d × 0", i), After: fmt.Sprintf("路径%d × 1", i),
+		})
+	}
+}
+
+func TestLongRestorePreviewScrollsWithoutCoveringActions(t *testing.T) {
+	actions := fixture()
+	actions.state.Settings.TextSize = "comfortable"
+	controller := New(actions)
+	longRestorePreview(controller)
+	tester := native.NewTester(controller.render, 620, 520)
+	tester.Advance(600 * time.Millisecond)
+	first, ok := tester.Find("路径1 × 0")
+	if !ok || first.H < 15 {
+		t.Fatalf("无法阅读首条变更：%+v", first)
+	}
+	tester.Scroll(first.X+5, first.Y+8, 0, 1600)
+	tester.Frame()
+	last, visible := tester.Find("路径24 × 0")
+	cancel, ok := tester.Find("取消恢复")
+	if !visible || last.H < 15 || !ok || last.Y+last.H > cancel.Y || cancel.Y+cancel.H > 504 {
+		t.Fatalf("无法滚到末条或操作被遮挡：末条=%+v 取消=%+v", last, cancel)
+	}
+	if err := tester.Click("取消恢复"); err != nil || controller.modalOpen || len(actions.restored) != 0 {
+		t.Fatalf("长预览不能安全取消：%v", err)
+	}
+}
+
 func TestRestoreConfirmSubmitsOnlyVerifiedUserScope(t *testing.T) {
 	actions := fixture()
 	controller := New(actions)
@@ -552,7 +602,9 @@ func TestNativeRenderReview(t *testing.T) {
 		{"snapshots-selected", 1180, 780, false, "path", 1, 0},
 		{"snapshots-select", 1180, 780, false, "path", 1, 0},
 		{"snapshot-comparison", 1180, 780, false, "path", 1, 0},
+		{"snapshot-comparison-narrow", 620, 520, false, "path", 1, 0},
 		{"snapshot-comparison-wide", 2048, 1114, false, "path", 1, 0},
+		{"restore-narrow", 620, 520, false, "path", 1, 0},
 		{"current-wide", 2048, 1114, false, "path", 0, 0},
 		{"schedule", 1180, 780, false, "path", 2, 0},
 		{"schedule-interval", 1180, 780, false, "path", 2, 0},
@@ -628,11 +680,11 @@ func TestNativeRenderReview(t *testing.T) {
 		}
 		// 预览图补齐几条只读合成数据，展示列表密度；测试夹具不接触用户真实 PATH。
 		actions.state.Snapshots = append(actions.state.Snapshots,
-			app.Snapshot{ID: "snapshot-2", CreatedAt: "2026-11-14 09:30", Source: "automatic", Summary: "用户 PATH 4 项 · 系统 PATH 2 项",
+			app.Snapshot{ID: "snapshot-2", CreatedAt: "2026-11-14 09:30", Source: "automatic", Summary: "用户 1 项 · 系统 1 项",
 				User:   app.Scope{Exists: true, Type: "REG_EXPAND_SZ", Text: "C:\\Saved", Entries: []app.Entry{{Index: 1, Text: "C:\\Saved"}}},
 				System: app.Scope{Exists: true, Type: "REG_SZ", Text: "C:\\Windows", Entries: []app.Entry{{Index: 1, Text: "C:\\Windows"}}}},
-			app.Snapshot{ID: "snapshot-3", CreatedAt: "2026-11-13 18:20", Source: "before-restore", Summary: "用户 PATH 4 项 · 系统 PATH 2 项",
-				User: app.Scope{Exists: true, Type: "REG_EXPAND_SZ", Text: "C:\\Old", Entries: []app.Entry{{Index: 1, Text: "C:\\Old"}}}},
+			app.Snapshot{ID: "snapshot-3", CreatedAt: "2026-11-13 18:20", Source: "before-restore", Summary: "用户 3 项 · 系统 1 项",
+				User: actions.state.User, System: actions.state.System},
 		)
 		scrolled := strings.HasSuffix(screen.name, "-scrolled")
 		if scrolled && screen.tab == 0 {
@@ -650,7 +702,7 @@ func TestNativeRenderReview(t *testing.T) {
 		}
 		actions.state.Records = []app.Record{
 			{At: "2026-11-15 08:42", Operation: "手动备份", Outcome: "success", Message: "快照已保存"},
-			{At: "2026-11-14 09:30", Operation: "自动备份", Outcome: "success", Message: "环境无变化，未创建新快照"},
+			{At: "2026-11-14 09:30", Operation: "自动备份", Outcome: "success", Message: "已自动保存快照"},
 			{At: "2026-11-13 18:20", Operation: "恢复 PATH", Outcome: "success", Message: "用户 PATH 已恢复"},
 		}
 		// 快照详情底部的执行记录必须有关联 ID，才能作为真实信息而不是夹具占位文案出现。
@@ -684,6 +736,10 @@ func TestNativeRenderReview(t *testing.T) {
 		// 三页交付截图展示安静的常态；操作反馈仅在状态栏提供入口，不在预览夹具里预置回执。
 		controller := New(actions)
 		controller.page, controller.tab, controller.settingsSection = screen.page, screen.tab, screen.settings
+		if screen.name == "restore-narrow" {
+			actions.state.Settings.TextSize = "comfortable"
+			longRestorePreview(controller)
+		}
 		if screen.name == "snapshots-selected" {
 			controller.snapshotID = "snapshot-2"
 		}
@@ -691,6 +747,10 @@ func TestNativeRenderReview(t *testing.T) {
 			controller.multiSelect, controller.checked["snapshot-2"] = true, true
 		}
 		if strings.HasPrefix(screen.name, "snapshot-comparison") {
+			controller.snapshotDetailOpen = true
+			if screen.width == 620 {
+				actions.state.Settings.TextSize = "comfortable"
+			}
 			controller.snapshotTab = 2
 		}
 		if screen.settings == 2 {

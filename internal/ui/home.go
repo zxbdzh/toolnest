@@ -27,7 +27,7 @@ func (controller *Controller) homeProtection(context *native.Context) {
 			if count > 0 {
 				summary = fmt.Sprintf("%d 份 · 最近 %s", count, displayTime(recent.CreatedAt))
 			}
-			statusRow(context, "home-snapshots", "可用快照", summary, nil)
+			statusRow(context, "home-snapshots", "可用快照", summary, func() { controller.openSnapshot(recent.ID) })
 			statusRow(context, "home-user", "用户 PATH", fmt.Sprintf("%d 项", len(controller.view.User.Entries)), func() {
 				controller.pathScope = 0
 				controller.page, controller.tab = "path", 0

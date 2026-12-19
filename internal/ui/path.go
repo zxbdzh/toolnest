@@ -267,13 +267,17 @@ func (controller *Controller) snapshotRows(context *native.Context, width float3
 									if snapshot.Error != "" {
 										summary = "不可使用：" + snapshot.Error
 									}
-									native.Text(context, summary).FontSize(detailSize(context)).TextColor(theme.TextMuted).SingleLine().Tooltip(summary)
-									native.Spacer(context)
-									if snapshot.Error != "" {
-										native.Text(context, "不可用").FontSize(detailSize(context)).TextColor(theme.Danger).SingleLine()
-									} else if selected {
-										native.Text(context, "正在查看").FontSize(detailSize(context)).TextColor(theme.Accent).SingleLine()
+									native.Text(context, summary).FontSize(detailSize(context)).TextColor(theme.TextMuted).Grow(1).MinWidth(0).SingleLine().Tooltip(summary)
+									label, color := "有差异", theme.TextMuted
+									switch {
+									case snapshot.Error != "":
+										label, color = "不可用", theme.Danger
+									case controller.pathReadFailed():
+										label = "待刷新"
+									case samePath(snapshot.User, controller.view.User) && samePath(snapshot.System, controller.view.System):
+										label = "与当前相同"
 									}
+									native.Text(context, label).FontSize(detailSize(context)).TextColor(color).SingleLine()
 								})
 							})
 							if !controller.multiSelect {
@@ -301,8 +305,9 @@ func (controller *Controller) snapshotRows(context *native.Context, width float3
 // showSnapshot 选中一行并在窄窗打开详情；详情里的页签和搜索随所选快照重置。
 func (controller *Controller) showSnapshot(row int, id string) {
 	controller.snapshotSelected, controller.snapshotID = row, id
-	controller.snapshotDetailOpen = true
-	controller.snapshotPanes[0].selected, controller.snapshotPanes[1].selected = -1, -1
+	controller.snapshotDetailOpen = id != ""
+	controller.snapshotTab, controller.changesMode = 0, 0
+	controller.snapshotPanes = [2]pathPane{{selected: -1}, {selected: -1}}
 	controller.snapshotLists = [2]native.ListState{}
 }
 
@@ -346,6 +351,10 @@ func (controller *Controller) snapshotDetail(context *native.Context) {
 			controller.pathPane(context, "snapshot-system", "快照系统 PATH", snapshot.System, &controller.snapshotPanes[1], &controller.snapshotLists[1], true, nil)
 		case 2:
 			native.Text(context, "方向：所选快照 → 当前 PATH（只读比较，不执行恢复）").FontSize(detailSize(context)).TextColor(theme.TextMuted)
+			if controller.pathReadFailed() {
+				native.Text(context, "暂时无法比较，请刷新 PATH 后重试。").TextColor(theme.Warning)
+				break
+			}
 			rows := append(scopeRows(snapshot.User, controller.view.User, "用户"), scopeRows(snapshot.System, controller.view.System, "系统")...)
 			controller.changesView(context, "changes", rows, "快照值", "当前值", 236, true)
 		}
@@ -386,9 +395,12 @@ func (controller *Controller) snapshotRecord(context *native.Context) {
 // toggle 为真时显示「只看差异 / 全部」，没有变化的行只在「全部」时出现。
 func (controller *Controller) changesView(context *native.Context, key string, rows []changeRow, beforeTitle, afterTitle string, valueWidth float32, toggle bool) {
 	theme := context.Theme()
-	top := controller.pinTop()
-	only := controller.changesMode == 0
-	columns := []native.TableColumn{{Title: "变化", Width: 46, Fixed: true}, {Title: "位置", Width: 72}, {Title: beforeTitle, Width: valueWidth}, {Title: afterTitle, Width: 0, MinWidth: valueWidth}}
+	// 弹窗用独立滚动区，表头不避让主窗口顶栏，也不沿用只读比较的筛选。
+	top, positionTitle := float32(0), "类型"
+	if toggle {
+		top, positionTitle = controller.pinTop(), "位置"
+	}
+	only := toggle && controller.changesMode == 0
 	var scopes []string
 	byScope := map[string][]changeRow{}
 	for _, row := range rows {
@@ -445,11 +457,23 @@ func (controller *Controller) changesView(context *native.Context, key string, r
 				continue
 			}
 			cells := make([]native.Element, len(visible))
-			table := dataTable(context, key+"-"+scope, nil, columns, len(visible), top, cellHeight, controller.tableWidth(key+"-"+scope), summary, func(row, column int) {
+			measured := controller.tableWidth(key + "-" + scope)
+			// 两列值都要能在最小窗口露出；长路径保留悬停和选择复制。
+			const markWidth, positionWidth, minValue = 56, 94, 132
+			half := (*measured - markWidth - positionWidth - 2) / 2
+			columns := []native.TableColumn{
+				{Title: "变化", Width: markWidth, Fixed: true}, {Title: positionTitle, Width: positionWidth},
+				{Title: beforeTitle, Width: min(valueWidth, max(minValue, half))}, {Title: afterTitle, MinWidth: minValue},
+			}
+			table := dataTable(context, key+"-"+scope, nil, columns, len(visible), top, cellHeight, measured, summary, func(row, column int) {
 				item := visible[row]
 				switch column {
 				case 0:
-					cells[row] = native.Text(context, string(item.mark)).FontSize(controlTextSize(context)).FontWeight(600).Height(cellHeight).SingleLine().TextColor(markColor(theme, item.mark))
+					mark := ""
+					if item.mark != 0 {
+						mark = string(item.mark)
+					}
+					cells[row] = native.Text(context, mark).FontSize(controlTextSize(context)).FontWeight(600).Height(cellHeight).SingleLine().TextColor(markColor(theme, item.mark))
 				case 1:
 					native.Text(context, positionLabel(item.label)).FontSize(detailSize(context)).TextColor(theme.TextMuted).Height(cellHeight).SingleLine().Tooltip(item.label)
 				default:
@@ -458,7 +482,8 @@ func (controller *Controller) changesView(context *native.Context, key string, r
 						text = item.after
 					}
 					element := native.Text(context, text).FontSize(controlTextSize(context)).Height(cellHeight).SingleLine().Tooltip(text).Selectable()
-					if item.mark == 0 || text == "（无此项）" {
+					missing := column == 2 && item.mark == markAdded || column == 3 && item.mark == markRemoved
+					if item.mark == 0 || toggle && missing {
 						element.TextColor(theme.TextMuted)
 					}
 				}

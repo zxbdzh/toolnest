@@ -10,15 +10,17 @@ import (
 
 func (controller *Controller) openSnapshot(id string) {
 	controller.page, controller.tab = "path", 1
-	controller.snapshotID, controller.snapshotDetailOpen, controller.snapshotQuery = id, true, ""
-	controller.snapshotSelected = -1
+	// 从概览或结果卡直接查看时，不能继承上一次筛选或待删除的勾选。
+	controller.snapshotQuery, controller.multiSelect = "", false
+	clear(controller.checked)
+	row := -1
 	for index, snapshot := range controller.view.Snapshots {
 		if snapshot.ID == id {
-			controller.snapshotSelected = index
+			row = index
+			break
 		}
 	}
-	controller.snapshotPanes[0].selected, controller.snapshotPanes[1].selected = -1, -1
-	controller.snapshotLists = [2]native.ListState{}
+	controller.showSnapshot(row, id)
 }
 
 func (controller *Controller) operationResultDialog(context *native.Context) {

@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -50,6 +51,26 @@ func scopeSummary(scope app.Scope) string {
 	return fmt.Sprintf("%s · %d 项", scope.Type, len(scope.Entries))
 }
 
+// 列表只判断是否有差异，不为每一份快照展开全部条目。原始字节能区分同文不同编码。
+func samePath(a, b app.Scope) bool {
+	if a.Exists != b.Exists || a.Type != b.Type {
+		return false
+	}
+	if a.RawDigest != "" && b.RawDigest != "" {
+		return a.RawDigest == b.RawDigest
+	}
+	return a.Text == b.Text && slices.Equal(a.Entries, b.Entries)
+}
+
+func (controller *Controller) pathReadFailed() bool {
+	for _, problem := range controller.view.Problems {
+		if problem.Code == "path-read" {
+			return true
+		}
+	}
+	return false
+}
+
 // changeRow 是差异表的一行；mark 为 0 表示这一行没有变化，只在「全部」时出现。
 type changeRow struct {
 	scope, label, before, after string
@@ -62,20 +83,13 @@ const (
 	markChanged = '△'
 )
 
-// scopeRows 按原始位置逐项比较两个范围，未变化的行也保留；变化判定沿用业务层的规则。
+// scopeRows 按原始位置逐项比较；恢复预览则直接使用业务层核验的变更，不按这里的行反推。
 func scopeRows(before, after app.Scope, scope string) []changeRow {
 	var rows []changeRow
 	changed := false
 	add := func(kind, from, to string) {
-		mark := markChanged
-		switch {
-		case from == "（无此项）":
-			mark = markAdded
-		case to == "（无此项）":
-			mark = markRemoved
-		}
 		changed = true
-		rows = append(rows, changeRow{scope: scope, label: kind, before: from, after: to, mark: mark})
+		rows = append(rows, changeRow{scope: scope, label: kind, before: from, after: to, mark: markChanged})
 	}
 	if before.Exists != after.Exists {
 		add("存在性", strconv.FormatBool(before.Exists), strconv.FormatBool(after.Exists))
@@ -93,10 +107,16 @@ func scopeRows(before, after app.Scope, scope string) []changeRow {
 			to = entryText(after.Entries[position])
 		}
 		mark := rune(0)
-		if position >= len(before.Entries) || position >= len(after.Entries) || before.Entries[position].Text != after.Entries[position].Text {
+		// 按位置是否存在判增减；空项、重复项和恰好等于占位文案的路径都是实际条目。
+		switch {
+		case position >= len(before.Entries):
+			mark = markAdded
+		case position >= len(after.Entries):
+			mark = markRemoved
+		case before.Entries[position].Text != after.Entries[position].Text:
 			mark = markChanged
-			changed = true
 		}
+		changed = changed || mark != 0
 		rows = append(rows, changeRow{scope: scope, label: fmt.Sprintf("原始位置 %d", position+1), before: from, after: to, mark: mark})
 	}
 	// Text 用于展示而非恢复；即便条目列表不完整，也不能把可见差异误报为无变化。

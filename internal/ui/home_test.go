@@ -28,6 +28,31 @@ func TestHomeUsesLiveStateWithoutDemoData(t *testing.T) {
 }
 
 func TestHomeRecentSnapshotOpensActualDetail(t *testing.T) {
+	for _, width := range []int{620, 1180} {
+		actions := fixture()
+		actions.state.Snapshots = append(actions.state.Snapshots, app.Snapshot{ID: "broken", CreatedAt: "2099-01-01", Error: "损坏"})
+		controller := New(actions)
+		controller.snapshotQuery, controller.multiSelect = "旧筛选", true
+		controller.checked["broken"] = true
+		tester := native.NewTester(controller.render, width, 520)
+		if err := tester.Click("可用快照 1 份 · 最近 2026-11-12 12:00"); err != nil {
+			t.Fatal(err)
+		}
+		if controller.snapshotID != "snapshot-1" || !tester.HasText("恢复快照…") || len(actions.previewCalls) != 0 {
+			t.Fatal("概览应只打开最新可读快照详情，不发起恢复")
+		}
+		if width == 620 {
+			if err := tester.Click("返回快照列表"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !tester.HasText("选择多份") || !tester.HasText("查看快照 snapshot-1") || len(controller.selectedSnapshots()) != 0 {
+			t.Fatal("从概览查看快照不应沿用旧的筛选和删除选择")
+		}
+	}
+}
+
+func TestHomeOpensRequestedPathScope(t *testing.T) {
 	controller := New(fixture())
 	tester := native.NewTester(controller.render, 1180, 780)
 	if err := tester.Click("系统 PATH 1 项"); err != nil {
@@ -189,15 +214,20 @@ func TestSnapshotListKeepsEveryRowAndFillsRemainder(t *testing.T) {
 	actions := fixture()
 	actions.state.Snapshots = append(actions.state.Snapshots,
 		app.Snapshot{ID: "snapshot-2", CreatedAt: "2026-11-14 09:30", Source: "automatic", Summary: "自动备份"},
-		app.Snapshot{ID: "snapshot-3", CreatedAt: "2026-11-13 18:20", Source: "before-restore", Summary: "恢复前保护"},
+		app.Snapshot{ID: "snapshot-3", CreatedAt: "2026-11-13 18:20", Source: "before-restore", User: actions.state.User, System: actions.state.System},
 	)
 	controller := New(actions)
 	controller.page, controller.tab = "path", 1
 	tester := native.NewTester(controller.render, 1180, 780)
-	for _, label := range []string{"查看快照 snapshot-1", "查看快照 snapshot-2", "查看快照 snapshot-3", "3 份可用", "选择多份"} {
+	for _, label := range []string{"查看快照 snapshot-1", "查看快照 snapshot-2", "查看快照 snapshot-3", "3 份可用", "选择多份", "与当前相同", "有差异"} {
 		if !tester.HasText(label) {
 			t.Fatalf("snapshot list lost %q", label)
 		}
+	}
+	actions.state.Problems = []app.Problem{{Code: "path-read", Title: "PATH 暂时无法读取"}}
+	tester.Frame()
+	if tester.HasText("与当前相同") || tester.HasText("有差异") || !tester.HasText("待刷新") {
+		t.Fatal("PATH 读取失败时不能用上次读取的数据判断快照是否相同")
 	}
 }
 

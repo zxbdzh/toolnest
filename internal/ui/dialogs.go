@@ -173,7 +173,7 @@ func (controller *Controller) restoreDialog(context *native.Context, tableHeight
 	if !controller.previewReady && controller.modalError == "" {
 		swapText(context, "restore-preview-loading", "正在读取并校验恢复预览…").Role(native.RoleStatus)
 	}
-	native.Column(context.Key("restore-changes")).Height(max(100, tableHeight)).Children(func() {
+	native.Scroll(context.Key("restore-changes")).Height(max(100, tableHeight)).Children(func() {
 		if controller.previewReady {
 			controller.changesView(context, "restore-changes", previewRows(controller.preview.Changes), "当前值", "恢复后", 340, false)
 		}
