@@ -18,10 +18,6 @@ const (
 	bandFadeStep = 16 * time.Millisecond
 	bandHeight   = 3
 
-	// sweep* 是亮光的颜色（近白带蓝）和中心不透明度。
-	sweepRed, sweepGreen, sweepBlue = 0.93, 0.96, 1.0
-	sweepPeak                       = 0.85
-
 	// bandTimer 是光带窗口的定时器编号，wmTimer 是它的消息。
 	bandTimer = 1
 	wmTimer   = 0x0113

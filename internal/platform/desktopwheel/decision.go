@@ -3,6 +3,7 @@ package desktopwheel
 
 import (
 	"bytes"
+	"math"
 	"time"
 )
 
@@ -19,15 +20,13 @@ const (
 	bandFadeOut = 200 * time.Millisecond
 	// guidSize 是注册表里每个虚拟桌面标识的字节数。
 	guidSize = 16
-	// BandSweepPeriod 是亮光扫过整条光带的周期，bandSweepWidth 是亮光自身的宽度（像素）。
-	BandSweepPeriod = 1200 * time.Millisecond
-	bandSweepWidth  = 600
+	// bandFlowSpeed 是彩虹滚动的速度（像素每秒）。
+	bandFlowSpeed = 300
 )
 
-// BandSweep 返回亮光左端此刻的横坐标：每个周期从屏幕左外侧扫到右外侧，再回到起点。
-func BandSweep(elapsed time.Duration, width int) float32 {
-	progress := float64(elapsed%BandSweepPeriod) / float64(BandSweepPeriod)
-	return float32(progress*float64(width+bandSweepWidth) - bandSweepWidth)
+// BandFlow 返回彩虹此刻向右滚过的像素数：按固定速度累加，滚满线宽后回到 0，彩虹首尾相接、不跳变。
+func BandFlow(elapsed time.Duration, width int) float32 {
+	return float32(math.Mod(float64(elapsed)/float64(time.Second)*bandFlowSpeed, float64(width)))
 }
 
 // BandState 是一次轮询得到的光带输入。

@@ -92,7 +92,7 @@ func createStops(target unsafe.Pointer, stops []d2dGradientStop, collection *uns
 	return result
 }
 
-// rainbowStops 是光带从左到右的颜色：红、橙、黄、绿、青、蓝、紫，等距排开、不流动。
+// rainbowStops 是光带从左到右的颜色：红、橙、黄、绿、青、蓝、紫，等距排开，整条线一起向右滚动。
 var rainbowStops = [...]d2dGradientStop{
 	{Position: 0, Color: d2dColor{R: 1, A: 1}},
 	{Position: 1.0 / 6, Color: d2dColor{R: 1, G: 0.5, A: 1}},
@@ -101,13 +101,6 @@ var rainbowStops = [...]d2dGradientStop{
 	{Position: 4.0 / 6, Color: d2dColor{G: 1, B: 1, A: 1}},
 	{Position: 5.0 / 6, Color: d2dColor{B: 1, A: 1}},
 	{Position: 1, Color: d2dColor{R: 0.5, B: 1, A: 1}},
-}
-
-// sweepStops 是亮光的颜色：两端透明，中间是近白带蓝的亮色。
-var sweepStops = [...]d2dGradientStop{
-	{Position: 0, Color: d2dColor{R: sweepRed, G: sweepGreen, B: sweepBlue}},
-	{Position: 0.5, Color: d2dColor{R: sweepRed, G: sweepGreen, B: sweepBlue, A: sweepPeak}},
-	{Position: 1, Color: d2dColor{R: sweepRed, G: sweepGreen, B: sweepBlue}},
 }
 
 // newRenderTarget 在窗口上建渲染目标；Direct2D 不可用时返回 nil，光带退回窗口类背景色。
@@ -147,10 +140,12 @@ func (band *band) draw(width int, now time.Time) {
 	comCall(band.target, targetClear, unsafe.Pointer(&clear))
 	// Direct2D 按窗口的 DPI 画，坐标单位不一定是像素；换算后彩虹才正好铺满窗口宽度。
 	scale := band.dipScale()
-	full := d2dRect{Right: float32(width) / scale, Bottom: bandHeight / scale}
-	band.fillGradient(full, 0, float32(width)/scale, rainbowStops[:])
-	x := BandSweep(now.Sub(band.startedAt), width) / scale
-	band.fillGradient(full, x, x+bandSweepWidth/scale, sweepStops[:])
+	span := float32(width) / scale
+	full := d2dRect{Right: span, Bottom: bandHeight / scale}
+	// 彩虹整体向右滚动：渐变起点随时间左移，滚过线宽后由下一段彩虹从右侧接上。
+	start := -BandFlow(now.Sub(band.startedAt), width) / scale
+	band.fillGradient(full, start, start+span, rainbowStops[:])
+	band.fillGradient(d2dRect{Left: start + span, Right: span, Bottom: full.Bottom}, start+span, start+2*span, rainbowStops[:])
 	if comCall(band.target, targetEndDraw, nil, nil) == d2dErrRecreateTarget {
 		comCall(band.target, comRelease)
 		band.target = nil
