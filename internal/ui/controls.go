@@ -223,7 +223,8 @@ func textInput(context *native.Context, key any, value *string, placeholder, lab
 
 func numberInput(context *native.Context, key any, value *float64, minimum, maximum float64, label string) native.Element {
 	field := native.NumberInput(context.Key(key), value, minimum, maximum, 1).Label(label)
-	return textField(context, field).Width(104)
+	// NumberInput 已内置输入框和加减按钮，再套普通文本框的内边距会挤掉三位数。
+	return field.Height(controlHeight).Width(128)
 }
 
 // 紧凑分段：浅灰轨道加凸起滑块，滑块平移并按速度拉长；轨道显式收口，不被拉伸成横贯整页的空白条。

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"strings"
 
 	native "github.com/egoist/mygo/ui"
 
@@ -63,23 +64,24 @@ func integerInput(context *native.Context, label string, value *int, minimum, ma
 }
 
 func (controller *Controller) scheduleFields(context *native.Context, settings *app.Settings) {
-	field(context, "自动备份", func() { native.Switch(context, &settings.ScheduleEnabled).Label("启用自动备份") })
+	preferenceRow(context, "自动备份", "定时检查 PATH，有变化时才保存新快照。", false, func() {
+		native.Switch(context, &settings.ScheduleEnabled).Label("启用自动备份")
+	})
 	if !settings.ScheduleEnabled {
-		native.Text(context, "开启后会定时检查 PATH，有变化时才保存新快照。").FontSize(detailSize(context)).TextColor(context.Theme().TextMuted)
 		return
 	}
-	field(context, "计划模式", func() {
+	preferenceRow(context, "计划模式", "", false, func() {
 		choice(context, "schedule-mode", &settings.ScheduleMode, []string{"间隔备份", "每天定时"}, []string{"interval", "daily"})
 	})
 	if settings.ScheduleMode == "daily" {
-		field(context, "本地时间", func() {
+		preferenceRow(context, "本地时间", "", false, func() {
 			integerInput(context, "每日小时", &settings.DailyHour, 0, 23)
 			native.Text(context, "时")
 			integerInput(context, "每日分钟", &settings.DailyMinute, 0, 59)
 			native.Text(context, "分")
 		})
 	} else {
-		field(context, "备份间隔", func() {
+		preferenceRow(context, "备份间隔", "", false, func() {
 			integerInput(context, "间隔小时", &settings.IntervalHours, 1, 168)
 			native.Text(context, "小时（1–168）").TextColor(context.Theme().TextMuted)
 		})
@@ -87,23 +89,30 @@ func (controller *Controller) scheduleFields(context *native.Context, settings *
 }
 
 func (controller *Controller) schedulePage(context *native.Context) {
-	native.Column(context).FillWidth().MaxWidth(820).Gap(8).Children(func() {
-		sectionPanel(context, "schedule-editor").Padding(10, 14).Gap(6).Children(func() {
+	theme := context.Theme()
+	native.Column(context.Key("schedule-content")).FillWidth().MaxWidth(880).AlignSelf(native.Center).Gap(20).Children(func() {
+		groupBox(context, "schedule-editor").Padding(2, 14).Dividers(1, theme.Border).Children(func() {
 			controller.scheduleFields(context, &controller.draft)
 		})
-		section(context, "当前计划")
-		// 展示已保存的状态，不把尚未提交的开关草稿当作正在运行的计划。
-		status, detail := scheduleSummary(controller.view)
-		native.Text(context, status).FontSize(sectionSize(context)).FontWeight(600)
-		native.Text(context, detail).FontSize(controlTextSize(context)).TextColor(context.Theme().TextMuted)
-		divider(context)
-		native.Text(context, "隐藏到托盘后继续备份，退出应用后暂停。休眠期间错过的计划，会在恢复运行后检查一次。").FontSize(controlTextSize(context)).TextColor(context.Theme().TextMuted)
-		if controller.view.LastPlanResult != "" {
-			native.Text(context, "最近结果 · "+controller.view.LastPlanResult).FontSize(controlTextSize(context))
-		}
-		if secondaryButton(context, "查看执行记录", controlOptions{key: "view-records"}).Clicked() {
-			controller.tab = 3
-		}
+		native.Column(context).FillWidth().Gap(6).Children(func() {
+			sectionHeader(context, "当前计划", nil, "", nil)
+			groupBox(context, "schedule-current").Dividers(1, theme.Border).Children(func() {
+				// 当前计划只读已保存的配置；开关和频率草稿等保存成功后才反映在这里。
+				status, frequency := scheduleSummary(controller.view)
+				if controller.view.Settings.ScheduleEnabled {
+					statusRow(context, "schedule-next", "下次运行", strings.TrimPrefix(status, "下次检查 "), nil)
+					statusRow(context, "schedule-frequency", "频率", frequency, nil)
+				} else {
+					statusRow(context, "schedule-off", "状态", status, nil)
+				}
+				if result := controller.view.LastPlanResult; result != "" {
+					statusRow(context, "schedule-result", "最近结果", operationLabel(result), nil)
+				}
+				statusRow(context, "view-records", "执行记录", "查看", func() { controller.tab = 3 })
+			})
+			native.Text(context, "隐藏到托盘后继续备份，退出应用后暂停。休眠期间错过的计划，会在恢复运行后检查一次。").
+				FontSize(detailSize(context)).TextColor(theme.TextMuted).LineHeight(1.35).Padding(0, 2)
+		})
 	})
 	controller.draftButtons(context, true)
 }
@@ -178,13 +187,18 @@ func (controller *Controller) advancedSettings(context *native.Context) {
 
 func preference(context *native.Context, title, detail string, content func()) {
 	width, _ := context.Size()
+	preferenceRow(context, title, detail, width < 740, content)
+}
+
+// 工具页的开关和短输入框在最小窗口也能并排，只有较长的设置项需要上下排列。
+func preferenceRow(context *native.Context, title, detail string, stacked bool, content func()) {
 	row := native.Row(context.Key(title)).MinHeight(46).Gap(20).AlignItems(native.Center)
-	if width < 740 {
+	if stacked {
 		row.Column().AlignItems(native.Stretch).Gap(6).Padding(8, 0)
 	}
 	row.Children(func() {
 		label := native.Row(context).Gap(10).MinWidth(0).AlignItems(native.Center)
-		if width < 740 {
+		if stacked {
 			label.FillWidth()
 		} else {
 			label.Grow(1)

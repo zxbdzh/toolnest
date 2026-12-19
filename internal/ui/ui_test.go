@@ -532,10 +532,23 @@ func TestNativeRenderReview(t *testing.T) {
 		{"snapshot-comparison-wide", 2048, 1114, false, "path", 1, 0},
 		{"current-wide", 2048, 1114, false, "path", 0, 0},
 		{"schedule", 1180, 780, false, "path", 2, 0},
+		{"schedule-interval", 1180, 780, false, "path", 2, 0},
+		{"schedule-dark", 1180, 780, true, "path", 2, 0},
+		{"schedule-narrow", 620, 520, false, "path", 2, 0},
 		{"home-error", 1180, 780, false, "home", 0, 0},
 		{"home-result", 1180, 780, false, "home", 0, 0},
 	} {
 		actions := fixture()
+		if strings.HasPrefix(screen.name, "schedule-") {
+			actions.state.Settings.ScheduleEnabled = true
+			actions.state.Settings.IntervalHours = 168
+			if screen.name == "schedule-narrow" {
+				actions.state.Settings.TextSize = "comfortable"
+				actions.state.Settings.ScheduleMode = "daily"
+				actions.state.Settings.DailyHour, actions.state.Settings.DailyMinute = 23, 59
+			}
+			actions.state.NextRun, actions.state.LastPlanResult = "下次检查 11-16 23:59", "unchanged"
+		}
 		// 预览图补齐几条只读合成数据，展示列表密度；测试夹具不接触用户真实 PATH。
 		actions.state.Snapshots = append(actions.state.Snapshots,
 			app.Snapshot{ID: "snapshot-2", CreatedAt: "2026-11-14 09:30", Source: "automatic", Summary: "用户 PATH 4 项 · 系统 PATH 2 项",

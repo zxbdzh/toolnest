@@ -75,6 +75,31 @@ func TestScheduleOffDoesNotRequireFrequencySetup(t *testing.T) {
 	}
 }
 
+func TestScheduleEditorKeepsSavedPlanUntilSave(t *testing.T) {
+	actions := fixture()
+	actions.state.Settings.ScheduleEnabled = true
+	actions.state.Settings.TextSize = "comfortable"
+	actions.state.Settings.IntervalHours = 168
+	actions.state.NextRun, actions.state.LastPlanResult = "下次检查 11-16 09:30", "unchanged"
+	controller := New(actions)
+	controller.page, controller.tab = "path", 2
+	tester := native.NewTester(controller.render, 620, 520)
+	if err := tester.Click("每天定时"); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"本地时间", "保存计划", "下次运行", "11-16 09:30", "每 168 小时", "无变化"} {
+		if !tester.HasText(text) {
+			t.Fatalf("切换到每日计划草稿后缺少 %q", text)
+		}
+	}
+	if err := tester.Click("执行记录 查看"); err != nil {
+		t.Fatal(err)
+	}
+	if controller.tab != 3 || controller.draft.ScheduleMode != "daily" || controller.view.Settings.ScheduleMode != "interval" {
+		t.Fatal("查看记录应保留草稿，不应提前应用")
+	}
+}
+
 func TestOnboardingDoesNotExposeSettingsBeforeFirstUse(t *testing.T) {
 	actions := fixture()
 	actions.state.Settings.OnboardingDone = false
