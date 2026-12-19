@@ -262,13 +262,15 @@ public static class BackgroundDesktop {
   $snapshotHash=Snapshot-Digest $homeSnapshots[0].FullName
   Set-ControlValue '搜索快照' $saved.id
   Invoke-Control ('查看快照 '+$saved.id)
-  Invoke-Control '与当前比较';Capture-Page 'snapshot-comparison'
-  Invoke-Control '恢复快照…';Wait-EnabledControl '确认恢复所选范围';Capture-Page 'restore-preview'
+  Invoke-Control '与当前比较'
+  Invoke-Control '恢复快照…';Wait-EnabledControl '确认恢复所选范围'
   Invoke-Control '取消恢复'
   if((Read-FixturePath 'user')-cne $originalUser-or @(Wait-SnapshotCount 2).Count-ne 2){throw 'Cancelled restore mutated isolated state'}
   Set-FixturePath 'user' 'C:\ToolNestFixture\ChangedAfterBackup'
   Invoke-Control '刷新 PATH'
-  Invoke-Control '恢复快照…';Wait-EnabledControl '确认恢复所选范围'
+  # 用确实发生变化的测试数据看两种方向，不能只留两张「无差异」截图。
+  Wait-EnabledControl '恢复快照…';Capture-Page 'snapshot-comparison'
+  Invoke-Control '恢复快照…';Wait-EnabledControl '确认恢复所选范围';Capture-Page 'restore-preview'
   Invoke-Control '确认恢复所选范围'
   $protected=@(Wait-SnapshotCount 3)
   $deadline=[DateTime]::UtcNow.AddSeconds(10)
@@ -279,8 +281,8 @@ public static class BackgroundDesktop {
   if($protection.Count-ne 1){throw 'Restore omitted the protection snapshot'}
   $result.restoreCancelledWithoutWrite=$true;$result.userRestoreAndProtectionPassed=$true
   # 平时单击只看详情；先进入「选择多份」，复选框才出现。
-  Invoke-Control '选择多份';Capture-Page 'snapshot-select'
-  Invoke-Control ('选择快照 '+$saved.id)
+  Invoke-Control '选择多份'
+  Invoke-Control ('选择快照 '+$saved.id);Wait-EnabledControl '删除选中 (1)';Capture-Page 'snapshot-select'
   Invoke-Control '删除选中 (1)';Invoke-Control '取消'
   if(!(Test-Path -LiteralPath $homeSnapshots[0].FullName)){throw 'Cancelled deletion removed a snapshot'}
   Invoke-Control '删除选中 (1)';Invoke-Control '确认删除'
@@ -291,14 +293,21 @@ public static class BackgroundDesktop {
   Invoke-Control '启用自动备份';Capture-Page 'schedule-dirty'
   Invoke-Control '保存计划';Wait-Schedule $true
   Start-Sleep -Milliseconds 600
+  Invoke-Control '活动记录';Wait-EnabledControl '搜索执行记录';Capture-Page 'records-light'
+  # 只核对页面和开关是否可用，不启用全局滚轮监听，也不触发联网更新。
+  Invoke-Control '桌面切换';Wait-EnabledControl '启用桌面切换';Capture-Page 'desktop-light'
+  Invoke-Control '应用设置';Invoke-Control '深色'
+  Invoke-Control '关于与更新';Wait-EnabledControl '自动检查更新'
+  # 从另一个页面保存刚编辑的主题，核对两页确实共用草稿。
+  Invoke-Control '保存设置';Wait-Theme 'dark'
+  Capture-Page 'updates-dark'
   Invoke-Control '应用设置'
-  Invoke-Control '深色';Invoke-Control '保存设置';Wait-Theme 'dark'
   Start-Sleep -Milliseconds 300
   Capture-Page 'settings-dark'
   Invoke-Control 'PATH 保护';Capture-Page 'current-dark'
   Invoke-Control '快照';Capture-Page 'snapshots-dark'
   Invoke-Control '概览';Capture-Page 'home-dark'
-  $result.pages=@('home-light','home-empty-light','home-dark','proxy-settings','path-search','current','snapshots','snapshots-dark','snapshot-comparison','restore-preview','snapshot-select','schedule','schedule-dirty','settings-light','settings-dark','current-dark')
+  $result.pages=@('home-light','home-empty-light','home-dark','proxy-settings','path-search','current','snapshots','snapshots-dark','snapshot-comparison','restore-preview','snapshot-select','schedule','schedule-dirty','records-light','desktop-light','updates-dark','settings-light','settings-dark','current-dark')
   $result.themesPersisted=@('light','dark')
   $result.scheduleSaved=$true
   Invoke-Control '关闭窗口'
