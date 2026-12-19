@@ -190,13 +190,15 @@ func (band *band) apply(want bool, monitor rect, now time.Time) time.Duration {
 		band.monitor = monitor
 		setWindowPos.Call(band.window, ^uintptr(0), uintptr(int(monitor.Left)), uintptr(int(monitor.Top)), uintptr(monitor.Right-monitor.Left), bandHeight, swpNoActivate)
 	}
-	setLayeredWindowAttrs.Call(band.window, 0, uintptr(alpha*bandOpacity*255), lwaAlpha)
 	if visible == 0 {
 		showWindow.Call(band.window, swShowNoActivate)
 		band.startedAt = now
 	}
-	band.draw(int(band.monitor.Right-band.monitor.Left), now)
-	// 显示期间按帧间隔轮询，亮光才能连续扫过；淡入淡出也在这个间隔里完成。
+	// 脉冲：整条线原地明暗起伏，窗口整体不透明度跟着变。
+	pulse := bandPulseDim + (1-bandPulseDim)*BandPulse(now.Sub(band.startedAt))
+	setLayeredWindowAttrs.Call(band.window, 0, uintptr(alpha*bandOpacity*pulse*255), lwaAlpha)
+	band.draw(int(band.monitor.Right - band.monitor.Left))
+	// 显示期间按帧间隔轮询，脉冲才连续；淡入淡出也在这个间隔里完成。
 	return bandFadeStep
 }
 

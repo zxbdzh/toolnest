@@ -4,13 +4,12 @@ package desktopwheel
 
 import (
 	"syscall"
-	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
 
-// 光带用 Direct2D 画：线条和亮光在显卡上合成，CPU 每帧只发几条绘制指令。这里只包了用到的几个接口方法，
+// 光带用 Direct2D 画：彩虹在显卡上合成，CPU 每帧只发几条绘制指令。这里只包了用到的几个接口方法，
 // 虚表下标按本机 Windows SDK 10.0.26100.0 的 d2d1.h 数出来，结构体大小在 layout 测试里核对。
 
 var (
@@ -92,7 +91,7 @@ func createStops(target unsafe.Pointer, stops []d2dGradientStop, collection *uns
 	return result
 }
 
-// rainbowStops 是光带从左到右的颜色：红、橙、黄、绿、青、蓝、紫，等距排开，整条线一起向右滚动。
+// rainbowStops 是光带从左到右的颜色：红、橙、黄、绿、青、蓝、紫，等距排开，位置固定。
 var rainbowStops = [...]d2dGradientStop{
 	{Position: 0, Color: d2dColor{R: 1, A: 1}},
 	{Position: 1.0 / 6, Color: d2dColor{R: 1, G: 0.5, A: 1}},
@@ -122,8 +121,8 @@ func newRenderTarget(window uintptr, width, height int) unsafe.Pointer {
 	return target
 }
 
-// draw 画一帧：整条线铺一道彩虹，再叠一道从左向右扫过的亮光。亮光两端不透明度为 0，和底色融为一体。
-func (band *band) draw(width int, now time.Time) {
+// draw 画一帧：整条线铺一道固定的彩虹。亮暗由窗口不透明度控制，这里只画颜色。
+func (band *band) draw(width int) {
 	if band.target == nil {
 		band.target = newRenderTarget(band.window, width, bandHeight)
 		band.targetWidth = width
@@ -142,10 +141,7 @@ func (band *band) draw(width int, now time.Time) {
 	scale := band.dipScale()
 	span := float32(width) / scale
 	full := d2dRect{Right: span, Bottom: bandHeight / scale}
-	// 彩虹整体向右滚动：渐变起点随时间左移，滚过线宽后由下一段彩虹从右侧接上。
-	start := -BandFlow(now.Sub(band.startedAt), width) / scale
-	band.fillGradient(full, start, start+span, rainbowStops[:])
-	band.fillGradient(d2dRect{Left: start + span, Right: span, Bottom: full.Bottom}, start+span, start+2*span, rainbowStops[:])
+	band.fillGradient(full, 0, span, rainbowStops[:])
 	if comCall(band.target, targetEndDraw, nil, nil) == d2dErrRecreateTarget {
 		comCall(band.target, comRelease)
 		band.target = nil

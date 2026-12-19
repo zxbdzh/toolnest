@@ -94,18 +94,20 @@ func TestBandAlpha(t *testing.T) {
 	}
 }
 
-func TestBandFlow(t *testing.T) {
-	const width = 2560
+func TestBandPulse(t *testing.T) {
+	rise := float64(bandPulseRise) / float64(bandPulsePeriod)
 	for _, test := range []struct {
 		name    string
 		elapsed time.Duration
-		expect  float32
+		expect  float64
 	}{
-		{"刚出现时还没滚动", 0, 0},
-		{"一秒滚过 300 像素", time.Second, bandFlowSpeed},
-		{"滚满线宽后从头接上", 9 * time.Second, 140},
+		{"刚出现时最暗", 0, 0},
+		{"亮起结束时最亮", bandPulseRise, 1},
+		{"周期过半时已暗到一多半", bandPulsePeriod / 2, 1 - (0.5-rise)/(1-rise)},
+		{"一个周期后回到最暗", bandPulsePeriod, 0},
+		{"多个周期后仍在同一相位", 5*bandPulsePeriod + bandPulseRise, 1},
 	} {
-		if got := BandFlow(test.elapsed, width); got != test.expect {
+		if got := BandPulse(test.elapsed); math.Abs(got-test.expect) > 1e-9 {
 			t.Errorf("%s: 得到 %v，应为 %v", test.name, got, test.expect)
 		}
 	}
