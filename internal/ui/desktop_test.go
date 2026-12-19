@@ -44,6 +44,32 @@ func TestDesktopHintSavesImmediately(t *testing.T) {
 	}
 }
 
+func TestDesktopShowsLiveStatusAndReasonOnNarrowScreen(t *testing.T) {
+	actions := fixture()
+	actions.state.Settings.TextSize = "comfortable"
+	actions.state.Settings.DesktopSwitch = true
+	controller := New(actions)
+	controller.page = "desktop"
+	tester := native.NewTesterWith(controller.render, 620, 520, native.TesterOptions{Preferences: native.Preferences{ReduceMotion: true}})
+	if !tester.HasText("状态") || !tester.HasText("循环不可用") || !tester.HasText("首尾时会停住") {
+		t.Fatal("循环不可用时应说明当前仍能切换到相邻桌面")
+	}
+	actions.state.DesktopSwitchError = "无法启动桌面切换，请关闭其他鼠标工具后再试。"
+	tester.Frame()
+	if !tester.HasText("启动失败") || !tester.HasText(actions.state.DesktopSwitchError) || tester.HasText("循环不可用") {
+		t.Fatal("启动失败应优先显示原因")
+	}
+	actions.state.DesktopSwitchError, actions.state.DesktopSwitchLoop = "", true
+	tester.Frame()
+	if !tester.HasText("运行中") || tester.HasText("启动失败") || !tester.HasText("顶部 8 像素") {
+		t.Fatal("恢复运行后应清除故障提示并保留使用说明")
+	}
+	last, ok := tester.Find("关闭其他鼠标工具的同类规则，避免重复切换。")
+	if !ok || last.Y+last.H > 520 || len(savedSettings(actions)) > 0 {
+		t.Fatal("大字号下应能读到最后一条说明，状态更新不能触发保存")
+	}
+}
+
 func TestDesktopSwitchAsksAboutStartupBeforeSaving(t *testing.T) {
 	actions := fixture()
 	controller := New(actions)

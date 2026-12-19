@@ -539,6 +539,9 @@ func TestNativeRenderReview(t *testing.T) {
 		{"records-dark", 1180, 780, true, "path", 3, 0},
 		{"records-narrow", 620, 520, false, "path", 3, 0},
 		{"records-scrolled", 980, 560, false, "path", 3, 0},
+		{"desktop-light", 1180, 780, false, "desktop", 0, 0},
+		{"desktop-dark", 1180, 780, true, "desktop", 0, 0},
+		{"desktop-narrow", 620, 520, false, "desktop", 0, 0},
 		{"home-error", 1180, 780, false, "home", 0, 0},
 		{"home-result", 1180, 780, false, "home", 0, 0},
 	} {
@@ -552,6 +555,14 @@ func TestNativeRenderReview(t *testing.T) {
 				actions.state.Settings.DailyHour, actions.state.Settings.DailyMinute = 23, 59
 			}
 			actions.state.NextRun, actions.state.LastPlanResult = "下次检查 11-16 23:59", "unchanged"
+		}
+		if screen.page == "desktop" {
+			actions.state.Settings.DesktopSwitch = true
+			actions.state.Settings.DesktopSwitchHint = true
+			actions.state.DesktopSwitchLoop = screen.name != "desktop-narrow"
+			if screen.name == "desktop-narrow" {
+				actions.state.Settings.TextSize = "comfortable"
+			}
 		}
 		// 预览图补齐几条只读合成数据，展示列表密度；测试夹具不接触用户真实 PATH。
 		actions.state.Snapshots = append(actions.state.Snapshots,

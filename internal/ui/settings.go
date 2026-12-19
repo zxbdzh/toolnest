@@ -21,10 +21,6 @@ func field(context *native.Context, label string, content func()) {
 	})
 }
 
-func section(context *native.Context, title string) {
-	native.Text(context, title).FontSize(sectionSize(context)).FontWeight(600).Margin(0, 0, 5, 0)
-}
-
 // 标题与字段共用起点，仅保留有用途的图标，不添加装饰性副标题。
 func settingsGroup(context *native.Context, title string, icon *native.SVG) {
 	native.Row(context).Height(26).Gap(7).Margin(0, 0, 2, 0).AlignItems(native.Center).Children(func() {

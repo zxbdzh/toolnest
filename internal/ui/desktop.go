@@ -7,9 +7,9 @@ import (
 // desktopPage 是「桌面切换」工具页：开关立即生效，不走设置草稿。
 func (controller *Controller) desktopPage(context *native.Context) {
 	theme := context.Theme()
-	native.Scroll(context.Key("desktop-scroll")).Grow(1).MinHeight(0).Children(func() {
-		sectionPanel(context, "desktop-switch").Padding(10, 14).Gap(6).Children(func() {
-			preference(context, "桌面切换", "光标在屏幕顶部滚动滚轮时切换虚拟桌面", func() {
+	native.Column(context.Key("desktop-content")).FillWidth().MaxWidth(880).AlignSelf(native.Center).Gap(20).Children(func() {
+		groupBox(context, "desktop-switch").Padding(2, 14).Dividers(1, theme.Border).Children(func() {
+			preferenceRow(context, "桌面切换", "在屏幕顶部 8 像素内滚动滚轮，切换虚拟桌面。", false, func() {
 				enabled := controller.view.Settings.DesktopSwitch
 				if native.Switch(context, &enabled).Label("启用桌面切换").Disabled(controller.busy()).Changed() {
 					if enabled && !controller.view.Settings.LaunchAtLogin {
@@ -19,35 +19,40 @@ func (controller *Controller) desktopPage(context *native.Context) {
 					}
 				}
 			})
-			preference(context, "顶部提示", "进入触发区时在屏幕最上方显示一条细线，停住 2 秒后隐去", func() {
+			preferenceRow(context, "顶部提示", "进入触发区时显示一条细线，停留 2 秒后隐去。", false, func() {
 				hint := controller.view.Settings.DesktopSwitchHint
 				if native.Switch(context, &hint).Label("显示顶部提示").Disabled(controller.busy() || !controller.view.Settings.DesktopSwitch).Changed() {
 					controller.saveDesktopHint(hint)
 				}
 			})
-			divider(context)
-			status, color := "未启用", theme.TextMuted
+			status, detail, color := "未启用", "", theme.TextMuted
 			switch {
 			case !controller.view.Settings.DesktopSwitch:
 			case controller.view.DesktopSwitchError != "":
-				status, color = "启动失败："+controller.view.DesktopSwitchError, theme.Danger
+				status, detail, color = "启动失败", controller.view.DesktopSwitchError, theme.Danger
 			case !controller.view.DesktopSwitchLoop:
-				status, color = "运行中 · 循环不可用（读不到桌面列表，到头会停住）", theme.Warning
+				status, detail, color = "运行中 · 循环不可用", "无法读取桌面列表，切到首尾时会停住。", theme.Warning
 			default:
 				status, color = "运行中", theme.Text
 			}
-			native.Text(context, status).FontSize(controlTextSize(context)).TextColor(color).Role(native.RoleStatus)
+			preferenceRow(context, "状态", detail, false, func() {
+				swapText(context, "desktop-status", status).FontSize(controlTextSize(context)).TextColor(color).Role(native.RoleStatus)
+			})
 		})
-		section(context, "使用说明")
-		for _, line := range []string{
-			"把鼠标移到屏幕最上方 8 像素内滚动滚轮：上滚切到上一个桌面，下滚切到下一个桌面。",
-			"到头会回到另一端；读不到桌面列表时在头尾停住。",
-			"切换动画跟随系统：想关掉动画，在「设置 → 辅助功能 → 视觉效果」里关闭动画效果。",
-			"需要 ToolNest 保持运行；管理员窗口和 UAC 弹窗上不触发。",
-			"如果同时用了其他鼠标增强工具，请关掉它们的同类规则，避免重复切换。",
-		} {
-			native.Text(context, line).FontSize(controlTextSize(context)).TextColor(theme.TextMuted)
-		}
+		native.Column(context).FillWidth().Gap(6).Children(func() {
+			sectionHeader(context, "使用说明", nil, "", nil)
+			groupBox(context, "desktop-guide").Dividers(1, theme.Border).Children(func() {
+				for _, line := range []string{
+					"向上滚动切到上一个桌面，向下滚动切到下一个。",
+					"首尾相连。无法读取桌面列表时，切到首尾就停。",
+					"关闭切换动画：Windows 设置 → 辅助功能 → 视觉效果。",
+					"ToolNest 运行时生效，管理员窗口和 UAC 弹窗不触发。",
+					"关闭其他鼠标工具的同类规则，避免重复切换。",
+				} {
+					native.Text(context, line).FillWidth().FontSize(controlTextSize(context)).LineHeight(1.35).Padding(11, 14)
+				}
+			})
+		})
 	})
 }
 
