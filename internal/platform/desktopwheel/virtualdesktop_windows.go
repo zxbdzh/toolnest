@@ -3,9 +3,9 @@
 package desktopwheel
 
 import (
-	"unsafe"
-
 	"golang.org/x/sys/windows"
+	"syscall"
+	"unsafe"
 )
 
 // 窗口只属于创建时所在的虚拟桌面，切换后不会跟过去。光带窗口用系统的虚拟桌面管理器
@@ -76,7 +76,15 @@ func (band *band) followDesktop() {
 	if desktop == band.desktop {
 		return
 	}
-	if comCall(band.desktops, desktopManagerMoveWindowToDesktop, band.window, uintptr(unsafe.Pointer(&desktop))) == 0 {
+	if moveWindowToDesktop(band.desktops, band.window, &desktop) == 0 {
 		band.desktop = desktop
 	}
+}
+
+// moveWindowToDesktop 把窗口移到指定虚拟桌面，返回 HRESULT。
+// 窗口句柄是整数，夹在指针参数前面，不能走 comCall 的指针参数，只能就地转换后直接调用。
+func moveWindowToDesktop(manager unsafe.Pointer, window uintptr, desktop *windows.GUID) uintptr {
+	methods := (*[64]uintptr)(*(*unsafe.Pointer)(manager))
+	result, _, _ := syscall.SyscallN(methods[desktopManagerMoveWindowToDesktop], uintptr(manager), window, uintptr(unsafe.Pointer(desktop)))
+	return result
 }

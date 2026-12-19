@@ -67,12 +67,28 @@ type (
 	d2dLinearGradient struct{ StartX, StartY, EndX, EndY float32 }
 )
 
-// comCall 调用 COM 对象虚表里的第 index 个方法，this 作为第一个参数；返回 HRESULT。
-// COM 对象第一个字段是虚表指针，接口指针统一用 unsafe.Pointer 保存。
-func comCall(object unsafe.Pointer, index int, args ...uintptr) uintptr {
+// comCall 调用 COM 对象虚表里的第 index 个方法：this 作为第一个参数，后面依次是各指针参数的地址，
+// 不需要的位置传 nil。
+// 指针一路按 unsafe.Pointer 传，最后一步才转成 uintptr：转早了的话，中途一次垃圾回收就可能移动栈，
+// 传进 COM 的地址随之失效，表现为随机崩溃。
+// 收整数参数的方法（色标集合、移动窗口）不走这里，见 createStops 和 moveWindowToDesktop。
+func comCall(object unsafe.Pointer, index int, args ...unsafe.Pointer) uintptr {
 	methods := (*[64]uintptr)(*(*unsafe.Pointer)(object))
-	all := append([]uintptr{methods[index], uintptr(object)}, args...)
+	all := make([]uintptr, len(args)+2)
+	all[0], all[1] = methods[index], uintptr(object)
+	for i, arg := range args {
+		all[i+2] = uintptr(arg)
+	}
 	result, _, _ := syscall.SyscallN(all[0], all[1:]...)
+	return result
+}
+
+// createStops 让渲染目标按 stops 建渐变色标集合，结果写进 *collection，返回 HRESULT。
+// 它是唯一把整数（色标数量）夹在指针参数中间的方法，只能就地转换后直接调用。
+func createStops(target unsafe.Pointer, stops []d2dGradientStop, collection *unsafe.Pointer) uintptr {
+	methods := (*[64]uintptr)(*(*unsafe.Pointer)(target))
+	result, _, _ := syscall.SyscallN(methods[targetCreateGradientStopCollection], uintptr(target),
+		uintptr(unsafe.Pointer(&stops[0])), uintptr(len(stops)), 0, 0, uintptr(unsafe.Pointer(collection)))
 	return result
 }
 
@@ -107,7 +123,7 @@ func newRenderTarget(window uintptr, width, height int) unsafe.Pointer {
 	properties := d2dRenderTargetProperties{}
 	hwnd := d2dHwndRenderTargetProperties{Window: window, Width: uint32(width), Height: uint32(height)}
 	var target unsafe.Pointer
-	if comCall(factory, factoryCreateHwndRenderTarget, uintptr(unsafe.Pointer(&properties)), uintptr(unsafe.Pointer(&hwnd)), uintptr(unsafe.Pointer(&target))) != 0 {
+	if comCall(factory, factoryCreateHwndRenderTarget, unsafe.Pointer(&properties), unsafe.Pointer(&hwnd), unsafe.Pointer(&target)) != 0 {
 		return nil
 	}
 	return target
@@ -120,7 +136,7 @@ func (band *band) draw(width int, now time.Time) {
 		band.targetWidth = width
 	} else if width != band.targetWidth {
 		size := d2dSizeU{Width: uint32(width), Height: bandHeight}
-		comCall(band.target, targetResize, uintptr(unsafe.Pointer(&size)))
+		comCall(band.target, targetResize, unsafe.Pointer(&size))
 		band.targetWidth = width
 	}
 	if band.target == nil {
@@ -128,14 +144,14 @@ func (band *band) draw(width int, now time.Time) {
 	}
 	comCall(band.target, targetBeginDraw)
 	clear := d2dColor{}
-	comCall(band.target, targetClear, uintptr(unsafe.Pointer(&clear)))
+	comCall(band.target, targetClear, unsafe.Pointer(&clear))
 	// Direct2D 按窗口的 DPI 画，坐标单位不一定是像素；换算后彩虹才正好铺满窗口宽度。
 	scale := band.dipScale()
 	full := d2dRect{Right: float32(width) / scale, Bottom: bandHeight / scale}
 	band.fillGradient(full, 0, float32(width)/scale, rainbowStops[:])
 	x := BandSweep(now.Sub(band.startedAt), width) / scale
 	band.fillGradient(full, x, x+bandSweepWidth/scale, sweepStops[:])
-	if comCall(band.target, targetEndDraw, 0, 0) == d2dErrRecreateTarget {
+	if comCall(band.target, targetEndDraw, nil, nil) == d2dErrRecreateTarget {
 		comCall(band.target, comRelease)
 		band.target = nil
 	}
@@ -144,7 +160,7 @@ func (band *band) draw(width int, now time.Time) {
 // dipScale 返回渲染目标一个坐标单位对应的像素数：100% 缩放下是 1。读不到合理值时按 1 处理。
 func (band *band) dipScale() float32 {
 	dpiX, dpiY := float32(96), float32(96)
-	comCall(band.target, targetGetDpi, uintptr(unsafe.Pointer(&dpiX)), uintptr(unsafe.Pointer(&dpiY)))
+	comCall(band.target, targetGetDpi, unsafe.Pointer(&dpiX), unsafe.Pointer(&dpiY))
 	if scale := dpiY / 96; scale >= 0.5 && scale <= 4 {
 		return scale
 	}
@@ -154,14 +170,14 @@ func (band *band) dipScale() float32 {
 // fillGradient 用 stops 描述的横向渐变铺满 full，渐变从 fromX 画到 toX。
 func (band *band) fillGradient(full d2dRect, fromX, toX float32, stops []d2dGradientStop) {
 	var collection, brush unsafe.Pointer
-	if comCall(band.target, targetCreateGradientStopCollection, uintptr(unsafe.Pointer(&stops[0])), uintptr(len(stops)), 0, 0, uintptr(unsafe.Pointer(&collection))) != 0 {
+	if createStops(band.target, stops, &collection) != 0 {
 		return
 	}
 	defer comCall(collection, comRelease)
 	line := d2dLinearGradient{StartX: fromX, EndX: toX}
-	if comCall(band.target, targetCreateLinearGradientBrush, uintptr(unsafe.Pointer(&line)), 0, uintptr(collection), uintptr(unsafe.Pointer(&brush))) != 0 {
+	if comCall(band.target, targetCreateLinearGradientBrush, unsafe.Pointer(&line), nil, collection, unsafe.Pointer(&brush)) != 0 {
 		return
 	}
 	defer comCall(brush, comRelease)
-	comCall(band.target, targetFillRectangle, uintptr(unsafe.Pointer(&full)), uintptr(brush))
+	comCall(band.target, targetFillRectangle, unsafe.Pointer(&full), brush)
 }
