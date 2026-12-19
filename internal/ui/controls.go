@@ -339,7 +339,9 @@ func dataTable(context *native.Context, key string, state *native.ListState, col
 				}
 			})
 		})
-		scroller := native.ScrollHorizontal(context.Key(key+"-x")).FillWidth().Margin(-headHeight, 0, 0, 0)
+		// 把原生表格的顶边、表头和分隔线全部压到固定表头下面，避免首行上方多出第二条线。
+		covered := headHeight + 2
+		scroller := native.ScrollHorizontal(context.Key(key+"-x")).FillWidth().Margin(-covered, 0, 0, 0)
 		head.ScrollWith(scroller)
 		scroller.Children(func() {
 			// 显式给高：原生表格在无高度约束时首帧按最小行高估算，放进整页滚动会先矮一截再跳变。
@@ -359,7 +361,7 @@ func dataTable(context *native.Context, key string, state *native.ListState, col
 		})
 		// 原生表头留在流里：固定块被滚动顶下去时它会从上方露出来，用同色遮罩盖住。
 		// 负的上外边距把遮罩挪回表头位置，正的下外边距把这一行占的高度还原。
-		native.Row(context).FillWidth().Height(headHeight).Margin(-tableHeight, 0, tableHeight-headHeight, 0).Background(contentColor(theme))
+		native.Row(context).FillWidth().Height(covered).Margin(-tableHeight, 0, tableHeight-covered, 0).Background(contentColor(theme))
 	})
 	return table
 }
@@ -382,9 +384,9 @@ func adaptiveTable(context *native.Context, key any, state *native.ListState, co
 }
 
 func tableCellText(context *native.Context, text string, mono bool, muted bool) {
-	element := native.Text(context, text).FontSize(controlTextSize(context)).SingleLine().Height(tableRowHeight - 10).Tooltip(text)
+	element := native.Text(context, text).FontSize(controlTextSize(context)).SingleLine().Tooltip(text)
 	if mono {
-		element.Font("Cascadia Mono")
+		element.Font("Cascadia Mono").Height(tableRowHeight - 10)
 	}
 	if muted {
 		element.TextColor(context.Theme().TextMuted)

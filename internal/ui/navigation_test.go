@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -141,5 +142,51 @@ func TestSearchMatchesDisplayedDatesAndChineseSources(t *testing.T) {
 	}
 	if actions.state.Snapshots[0].CreatedAt != timestamp.Format(time.RFC3339) {
 		t.Fatal("display formatting changed the original snapshot timestamp")
+	}
+}
+
+func TestRecordDetailsSurviveResizeAndFiltering(t *testing.T) {
+	actions := fixture()
+	// 记录只精确到秒，同秒的两次操作不能共用一个详情气泡。
+	const at = "2026-11-14 09:30:00"
+	actions.state.Records = []app.Record{
+		{At: at, Operation: "自动备份", Trigger: "schedule", Outcome: "skipped", Message: "未到备份时间"},
+		{At: at, Operation: "恢复 PATH", Trigger: "manual", Outcome: "partial", Message: "系统 PATH 写入失败", Result: &app.OperationResult{Title: "已恢复用户 PATH"}},
+		{At: "2026-11-15 08:00", Operation: "自动备份", Trigger: "automatic", Outcome: "unchanged"},
+	}
+	controller := New(actions)
+	controller.page, controller.tab = "path", 3
+	tester := native.NewTesterWith(controller.render, 1180, 780, native.TesterOptions{Preferences: native.Preferences{ReduceMotion: true}})
+	for _, width := range []int{1180, 620} {
+		tester.SetSize(width, 520)
+		if tester.HasText("说明") != (width == 1180) || !tester.HasText("未到备份时间") || !tester.HasText("已跳过") || !tester.HasText("定时") || !tester.HasText("PATH 无变化，未创建新快照") {
+			t.Fatalf("%d: 列表样式或记录文本不正确", width)
+		}
+		label := "查看记录 " + at + " 恢复 PATH"
+		button, ok := tester.Find(label)
+		if !ok || button.X+button.W > float32(width) || width == 620 && button.W < 380 {
+			t.Fatalf("%d: 详情入口超出视口或窄窗未整行可点：%v", width, button)
+		}
+		if err := tester.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		if !tester.HasText("已恢复用户 PATH") || tester.HasText("关闭详情") {
+			t.Fatalf("%d: 打开了错误的同秒记录", width)
+		}
+		tester.Key(0, native.KeyEscape)
+	}
+	if err := tester.Click("搜索执行记录"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Type("已跳过")
+	tester.Frame()
+	if tester.HasText("系统 PATH 写入失败") || !tester.HasText("未到备份时间") {
+		t.Fatal("窄窗应按本地化结果筛选")
+	}
+	if err := tester.Click("查看记录 " + at + " 自动备份"); err != nil {
+		t.Fatal(err)
+	}
+	if !tester.HasText("关闭详情") || !strings.Contains(controller.textDetail, "触发：定时") || !strings.Contains(controller.textDetail, "结果：已跳过") {
+		t.Fatal("普通记录详情未显示中文触发和结果")
 	}
 }

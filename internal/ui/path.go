@@ -374,7 +374,8 @@ func (controller *Controller) snapshotRecord(context *native.Context) {
 		native.Row(context).MinHeight(38).Gap(10).AlignItems(native.Center).Children(func() {
 			native.Box(context).Width(5).Height(5).Radius(3).Background(context.Theme().TextMuted)
 			native.Column(context).Grow(1).MinWidth(0).Children(func() {
-				native.Text(context, record.Message).FontSize(controlTextSize(context)).FontWeight(500).SingleLine().Tooltip(record.Message)
+				message := recordMessage(*record)
+				native.Text(context, message).FontSize(controlTextSize(context)).FontWeight(500).SingleLine().Tooltip(message)
 				native.Text(context, displayTime(record.At)+" · "+operationLabel(record.Outcome)).FontSize(detailSize(context)).TextColor(context.Theme().TextMuted).SingleLine()
 			})
 		})
@@ -501,38 +502,129 @@ func rowTint(theme *native.Theme, mark rune) native.Color {
 	}
 	return native.Color{}
 }
-func (controller *Controller) records(context *native.Context) {
+
+const recordRowHeight = float32(60)
+
+func (controller *Controller) records(context *native.Context, width float32) {
+	theme := context.Theme()
 	top := controller.pinTop()
-	native.Row(context).FillWidth().Gap(12).Children(func() {
-		searchField(context, "record-search", &controller.recordQuery, "筛选记录", "搜索执行记录").Grow(1)
+	// 搜索框不随表格、列表或空状态重建，筛到零条时仍能继续输入。
+	const gap = float32(6)
+	native.Row(context).FillWidth().Padding(0, 0, gap, 0).Margin(0, 0, -gap, 0).Sticky().Top(top).Background(contentColor(theme)).Children(func() {
+		searchField(context, "record-search", &controller.recordQuery, "搜索时间、操作、结果或说明", "搜索执行记录").Grow(1)
 	})
-	query := strings.ToLower(controller.recordQuery)
-	var records []app.Record
-	for _, record := range controller.view.Records {
-		if strings.Contains(strings.ToLower(strings.Join([]string{record.At, displayTime(record.At), record.Operation, record.Trigger, operationLabel(record.Trigger), record.Outcome, operationLabel(record.Outcome), record.Message, record.SnapshotID}, " ")), query) {
-			records = append(records, record)
+	query := strings.ToLower(strings.TrimSpace(controller.recordQuery))
+	var matches []int
+	for index, record := range controller.view.Records {
+		if query == "" || strings.Contains(strings.ToLower(strings.Join([]string{
+			record.At, displayTime(record.At), record.Operation, record.Trigger, operationLabel(record.Trigger),
+			record.Outcome, operationLabel(record.Outcome), recordMessage(record), record.SnapshotID,
+		}, " ")), query) {
+			matches = append(matches, index)
 		}
 	}
-	if len(records) == 0 {
-		emptyState(context, "暂无匹配记录", "执行完成后将在这里显示真实结果。")
+	if len(matches) == 0 {
+		if len(controller.view.Records) == 0 {
+			emptyState(context, "暂无活动记录", "备份、恢复等操作完成后，结果会显示在这里。")
+		} else {
+			emptyState(context, "暂无匹配记录", "换个关键词，或清空搜索查看全部记录。")
+		}
 		return
 	}
-	columns := []native.TableColumn{{Title: "时间", Width: 168}, {Title: "操作", Width: 100}, {Title: "触发", Width: 85}, {Title: "结果", Width: 100}, {Title: "说明", Width: 0, MinWidth: 450}, {Title: "详情", Width: 64, Fixed: true}}
-	dataTable(context, "records", &controller.recordList, columns, len(records), top, max(tableRowHeight-10, 30), controller.tableWidth("records"), nil, func(row, column int) {
-		record := records[row]
-		values := []string{displayTime(record.At), record.Operation, operationLabel(record.Trigger), operationLabel(record.Outcome), record.Message}
-		if column < len(values) {
-			tableCellText(context, values[column], false, false)
-			return
+	if width < 720 {
+		groupBox(context, "record-rows").Children(func() {
+			native.List(context.Key("records-compact"), nil, len(matches), func(row int) {
+				controller.recordButton(context, matches[row], true)
+			}).Height(float32(len(matches))*recordRowHeight).Dividers(1, theme.Border)
+		})
+		return
+	}
+	columns := []native.TableColumn{
+		{Title: "时间", Width: 168}, {Title: "操作", Width: 120}, {Title: "触发", Width: 92},
+		{Title: "结果", Width: 96}, {Title: "说明", MinWidth: 200},
+	}
+	dataTable(context, "records", &controller.recordList, columns, len(matches), top+controlHeight+gap, 30, controller.tableWidth("records"), nil, func(row, column int) {
+		record := controller.view.Records[matches[row]]
+		switch column {
+		case 0:
+			tableCellText(context, displayTime(record.At), false, true)
+		case 1:
+			tableCellText(context, record.Operation, false, false)
+		case 2:
+			tableCellText(context, operationLabel(record.Trigger), false, true)
+		case 3:
+			recordOutcome(context, record.Outcome)
+		case 4:
+			controller.recordButton(context, matches[row], false)
 		}
-		detail := iconButton(context, eyeIcon, controlOptions{key: "record-" + record.At, label: "查看记录 " + record.At + " " + record.Operation, height: 30})
-		controller.infoBubble(context, detail, "record-"+record.At, detail.Clicked(), func() {
-			if result, ok := resultFromRecord(record); ok {
-				controller.resultShown = result
-				controller.openModal("operation-result")
-			} else {
-				controller.showText("执行记录", fmt.Sprintf("开始：%s\n结束：%s\n操作：%s\n触发：%s\n结果：%s\n快照：%s\n\n%s", record.At, record.FinishedAt, record.Operation, record.Trigger, record.Outcome, record.SnapshotID, record.Message))
+	})
+}
+
+func recordOutcome(context *native.Context, outcome string) {
+	theme := context.Theme()
+	color := theme.Text
+	switch outcome {
+	case "failed":
+		color = theme.Danger
+	case "partial", "rolled-back":
+		color = theme.Warning
+	case "unchanged", "skipped", "cancelled":
+		color = theme.TextMuted
+	}
+	native.Text(context, operationLabel(outcome)).FontSize(controlTextSize(context)).TextColor(color).SingleLine()
+}
+
+func recordMessage(record app.Record) string {
+	// 自动备份正常完成时只写结果码，不能把空消息当成一条空白记录。
+	if record.Message != "" {
+		return record.Message
+	}
+	if record.Operation == "自动备份" {
+		switch record.Outcome {
+		case "unchanged":
+			return "PATH 无变化，未创建新快照"
+		case "success":
+			return "快照已保存"
+		}
+	}
+	return record.Operation
+}
+
+// 宽窗把详情入口放进说明列，窄窗整行可点。记录按追加顺序存储，同秒操作用原始下标区分。
+func (controller *Controller) recordButton(context *native.Context, index int, compact bool) {
+	record := controller.view.Records[index]
+	theme := context.Theme()
+	site := fmt.Sprintf("record-%d", index)
+	message := recordMessage(record)
+	button := native.ButtonBase(context.Key(site)).Label("查看记录 " + record.At + " " + record.Operation).
+		FillWidth().Height(30).Gap(8).AlignItems(native.Center).Transition(colorTransition(context))
+	if compact {
+		button.Height(recordRowHeight).Padding(0, 12)
+	}
+	if button.Hovered() {
+		button.Background(theme.SurfaceHover)
+	}
+	button.Children(func() {
+		native.Column(context).Grow(1).MinWidth(0).Gap(3).Justify(native.Center).Children(func() {
+			native.Row(context).FillWidth().Gap(8).AlignItems(native.Center).Children(func() {
+				native.Text(context, message).FontSize(controlTextSize(context)).SingleLine().Grow(1).MinWidth(0).Tooltip(message)
+				if compact {
+					recordOutcome(context, record.Outcome)
+				}
+			})
+			if compact {
+				meta := displayTime(record.At) + " · " + record.Operation + " · " + operationLabel(record.Trigger)
+				native.Text(context, meta).FontSize(detailSize(context)).TextColor(theme.TextMuted).SingleLine().Tooltip(meta)
 			}
 		})
+		native.Icon(context, chevronRightIcon).Width(14).Height(14).TextColor(theme.TextMuted)
+	})
+	controller.infoBubble(context, button, site, button.Clicked(), func() {
+		if result, ok := resultFromRecord(record); ok {
+			controller.resultShown = result
+			controller.openModal("operation-result")
+		} else {
+			controller.showText("执行记录", fmt.Sprintf("开始：%s\n结束：%s\n操作：%s\n触发：%s\n结果：%s\n快照：%s\n\n%s", record.At, record.FinishedAt, record.Operation, operationLabel(record.Trigger), operationLabel(record.Outcome), record.SnapshotID, message))
+		}
 	})
 }

@@ -265,7 +265,7 @@ func (controller *Controller) render(context *native.Context) {
 						case 2:
 							controller.schedulePage(context)
 						case 3:
-							controller.records(context)
+							controller.records(context, contentWidth-2*inset)
 						}
 					}
 				})

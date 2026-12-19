@@ -228,7 +228,11 @@ func updateLabel(state string) string {
 }
 
 func operationLabel(value string) string {
-	labels := map[string]string{"manual": "手动", "automatic": "自动", "catch-up": "补跑", "retry": "失败重试", "before-restore": "恢复前保护", "imported": "旧版导入", "success": "成功", "unchanged": "无变化", "cancelled": "已取消", "failed": "失败", "partial": "部分完成", "rolled-back": "已回滚"}
+	labels := map[string]string{
+		"manual": "手动", "automatic": "自动", "schedule": "定时", "catch-up": "补跑", "retry": "失败重试",
+		"before-restore": "恢复前保护", "imported": "旧版导入", "success": "成功", "unchanged": "无变化",
+		"skipped": "已跳过", "cancelled": "已取消", "failed": "失败", "partial": "部分完成", "rolled-back": "已回滚",
+	}
 	if label, ok := labels[value]; ok {
 		return label
 	}

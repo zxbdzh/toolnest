@@ -535,6 +535,10 @@ func TestNativeRenderReview(t *testing.T) {
 		{"schedule-interval", 1180, 780, false, "path", 2, 0},
 		{"schedule-dark", 1180, 780, true, "path", 2, 0},
 		{"schedule-narrow", 620, 520, false, "path", 2, 0},
+		{"records-light", 1180, 780, false, "path", 3, 0},
+		{"records-dark", 1180, 780, true, "path", 3, 0},
+		{"records-narrow", 620, 520, false, "path", 3, 0},
+		{"records-scrolled", 980, 560, false, "path", 3, 0},
 		{"home-error", 1180, 780, false, "home", 0, 0},
 		{"home-result", 1180, 780, false, "home", 0, 0},
 	} {
@@ -564,6 +568,21 @@ func TestNativeRenderReview(t *testing.T) {
 		}
 		// 快照详情底部的执行记录必须有关联 ID，才能作为真实信息而不是夹具占位文案出现。
 		actions.state.Records[1].SnapshotID = "snapshot-2"
+		if screen.tab == 3 {
+			actions.state.Records = []app.Record{
+				{At: "2026-11-15 08:42", Operation: "手动备份", Trigger: "manual", Outcome: "success", Message: "快照已保存"},
+				{At: "2026-11-14 09:30", Operation: "自动备份", Trigger: "schedule", Outcome: "skipped", Message: "环境无变化，未创建新快照"},
+				{At: "2026-11-13 18:20", Operation: "恢复 PATH", Trigger: "manual", Outcome: "partial", Message: "系统 PATH 写入失败"},
+				{At: "2026-11-12 12:00", Operation: "删除快照", Trigger: "manual", Outcome: "failed", Message: "快照文件被占用"},
+				{At: "2026-11-11 16:08", Operation: "自动备份", Trigger: "automatic", Outcome: "unchanged"},
+			}
+			if screen.name == "records-scrolled" {
+				actions.state.Settings.TextSize = "comfortable"
+				for i := 0; i < 2; i++ {
+					actions.state.Records = append(actions.state.Records, actions.state.Records...)
+				}
+			}
+		}
 		// 两张反馈预览分别展示错误浮层和结果底栏，确认玻璃胶囊在有状态时也成立。
 		if screen.name == "home-error" {
 			actions.state.Error = "读取 PATH 失败：注册表不可访问"
@@ -591,6 +610,15 @@ func TestNativeRenderReview(t *testing.T) {
 		// 深色预览从第一帧就以深色启动，避免截到浅深切换时的起始帧。
 		tester := native.NewTesterWith(controller.render, screen.width, screen.height,
 			native.TesterOptions{Dark: screen.dark, Preferences: native.Preferences{TextScale: 1}})
+		if screen.name == "records-scrolled" {
+			tester.Scroll(500, 320, 0, 140)
+			tester.Frame()
+			search, ok := tester.Find("搜索执行记录")
+			header, found := tester.Find("说明")
+			if !ok || !found || controller.pageScroll().Y == 0 || search.Y != controller.pinTop() || header.Y < search.Y+search.H {
+				t.Fatalf("活动记录滚动时未固定搜索框和表头：%v, %v", search, header)
+			}
+		}
 		filename := filepath.Join(directory, screen.name+".png")
 		file, err := os.Create(filename)
 		if err != nil {
