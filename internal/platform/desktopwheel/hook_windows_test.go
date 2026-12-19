@@ -18,6 +18,12 @@ func TestStructsMatchWin32Layout(t *testing.T) {
 		{"MSG", unsafe.Sizeof(message{}), 48},
 		{"MSLLHOOKSTRUCT", unsafe.Sizeof(mouseHookStruct{}), 32},
 		{"MONITORINFO", unsafe.Sizeof(monitorInfo{}), 40},
+		{"D2D1_RENDER_TARGET_PROPERTIES", unsafe.Sizeof(d2dRenderTargetProperties{}), 32},
+		{"D2D1_HWND_RENDER_TARGET_PROPERTIES", unsafe.Sizeof(d2dHwndRenderTargetProperties{}), 24},
+		{"D2D1_GRADIENT_STOP", unsafe.Sizeof(d2dGradientStop{}), 20},
+		{"D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES", unsafe.Sizeof(d2dLinearGradient{}), 16},
+		{"D2D1_RECT_F", unsafe.Sizeof(d2dRect{}), 16},
+		{"D2D1_COLOR_F", unsafe.Sizeof(d2dColor{}), 16},
 	} {
 		if test.size != test.want {
 			t.Errorf("%s 大小应为 %d 字节，实际 %d", test.name, test.want, test.size)

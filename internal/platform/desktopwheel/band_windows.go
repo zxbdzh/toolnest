@@ -16,7 +16,12 @@ import (
 const (
 	bandPoll     = 30 * time.Millisecond
 	bandFadeStep = 16 * time.Millisecond
-	bandHeight   = 2
+	bandHeight   = 3
+
+	// bandRed、bandGreen、bandBlue 是底色 #718da8；sweep* 是亮光的颜色（近白带蓝）和中心不透明度。
+	bandRed, bandGreen, bandBlue    = 0x71 / 255.0, 0x8d / 255.0, 0xa8 / 255.0
+	sweepRed, sweepGreen, sweepBlue = 0.93, 0.96, 1.0
+	sweepPeak                       = 0.85
 
 	// bandTimer 是光带窗口的定时器编号，wmTimer 是它的消息。
 	bandTimer = 1
@@ -47,6 +52,7 @@ var (
 	defWindowProc            = user32.NewProc("DefWindowProcW")
 	setWindowPos             = user32.NewProc("SetWindowPos")
 	showWindow               = user32.NewProc("ShowWindow")
+	isWindowVisible          = user32.NewProc("IsWindowVisible")
 	setLayeredWindowAttrs    = user32.NewProc("SetLayeredWindowAttributes")
 	getCursorPos             = user32.NewProc("GetCursorPos")
 	getAsyncKeyState         = user32.NewProc("GetAsyncKeyState")
@@ -78,7 +84,7 @@ type windowClass struct {
 	IconSm     uintptr
 }
 
-// band 是光标所在屏幕顶部的提示线：轮询光标，判定后在分层窗口里显示。
+// band 是光标所在屏幕顶部的提示线：轮询光标，判定后在分层窗口里用 Direct2D 画一条带流光的线。
 type band struct {
 	hint     atomic.Bool
 	activeAt atomic.Int64  // 最近一次进入、移动或滚动的时刻（Unix 纳秒）
@@ -86,16 +92,23 @@ type band struct {
 	stopped  chan struct{}
 
 	// 以下只在轮询线程里读写。
-	window     uintptr
-	thread     uint32
-	shown      bool
-	want       bool
-	from       float64
-	changedAt  time.Time
-	last       point
-	wasInZone  bool
-	foreground uintptr
-	elevated   bool
+	window      uintptr
+	thread      uint32
+	want        bool
+	from        float64
+	changedAt   time.Time
+	last        point
+	wasInZone   bool
+	foreground  uintptr
+	elevated    bool
+	monitor     rect
+	target      renderTarget
+	targetWidth int
+	startedAt   time.Time
+	polls       int
+	desktops    unsafe.Pointer
+	desktop     windows.GUID
+	comReady    bool
 }
 
 // run 在独立线程上建窗口并跑消息循环：窗口线程必须自己处理消息，背景色才会画出来；
@@ -115,8 +128,11 @@ func (band *band) run() {
 	activeBand.Store(band)
 	defer func() {
 		activeBand.Store(nil)
+		band.target.release()
+		band.releaseDesktops()
 		destroyWindow.Call(band.window)
 	}()
+	band.initDesktops()
 	setTimer.Call(band.window, bandTimer, uintptr(bandPoll.Milliseconds()), 0)
 	var msg message
 	for {
@@ -131,6 +147,10 @@ func (band *band) run() {
 
 // step 轮询一次并返回下一次轮询间隔。
 func (band *band) step() time.Duration {
+	band.polls++
+	if band.polls%8 == 0 {
+		band.followDesktop()
+	}
 	now := time.Now()
 	var cursor point
 	if ok, _, _ := getCursorPos.Call(uintptr(unsafe.Pointer(&cursor))); ok == 0 {
@@ -161,25 +181,26 @@ func (band *band) apply(want bool, monitor rect, now time.Time) time.Duration {
 		band.from, band.want, band.changedAt = BandAlpha(band.from, band.want, now.Sub(band.changedAt)), want, now
 	}
 	alpha := BandAlpha(band.from, band.want, now.Sub(band.changedAt))
+	visible, _, _ := isWindowVisible.Call(band.window)
 	if alpha <= 0 {
-		if band.shown {
+		if visible != 0 {
 			showWindow.Call(band.window, swHide)
-			band.shown = false
 		}
 		return bandPoll
 	}
-	if want {
+	// 淡出期间沿用上一次的位置和宽度，不跟着光标换屏幕。
+	if want && monitor != band.monitor {
+		band.monitor = monitor
 		setWindowPos.Call(band.window, ^uintptr(0), uintptr(int(monitor.Left)), uintptr(int(monitor.Top)), uintptr(monitor.Right-monitor.Left), bandHeight, swpNoActivate)
 	}
 	setLayeredWindowAttrs.Call(band.window, 0, uintptr(alpha*bandOpacity*255), lwaAlpha)
-	if !band.shown {
+	if visible == 0 {
 		showWindow.Call(band.window, swShowNoActivate)
-		band.shown = true
+		band.startedAt = now
 	}
-	if alpha < 1 {
-		return bandFadeStep
-	}
-	return bandPoll
+	band.draw(int(band.monitor.Right-band.monitor.Left), now)
+	// 显示期间按帧间隔轮询，亮光才能连续扫过；淡入淡出也在这个间隔里完成。
+	return bandFadeStep
 }
 
 // blocked 判断此刻滚轮不会触发：前台窗口属于管理员进程，那里收不到低级鼠标钩子。全屏窗口不拦。
@@ -194,7 +215,8 @@ func (band *band) blocked() bool {
 	return band.elevated
 }
 
-// bandWindow 创建一个透明、置顶、鼠标穿透、不抢焦点的弹出窗口；内容由类背景色绘制。
+// bandWindow 创建一个透明、置顶、鼠标穿透、不抢焦点的弹出窗口；内容由 Direct2D 每帧绘制，
+// Direct2D 不可用时退回类背景色。
 func bandWindow() uintptr {
 	name, _ := windows.UTF16PtrFromString("ToolNestDesktopBand")
 	bandClass.Do(func() {

@@ -19,7 +19,16 @@ const (
 	bandFadeOut = 200 * time.Millisecond
 	// guidSize 是注册表里每个虚拟桌面标识的字节数。
 	guidSize = 16
+	// BandSweepPeriod 是亮光扫过整条光带的周期，bandSweepWidth 是亮光自身的宽度（像素）。
+	BandSweepPeriod = 1200 * time.Millisecond
+	bandSweepWidth  = 600
 )
+
+// BandSweep 返回亮光左端此刻的横坐标：每个周期从屏幕左外侧扫到右外侧，再回到起点。
+func BandSweep(elapsed time.Duration, width int) float32 {
+	progress := float64(elapsed%BandSweepPeriod) / float64(BandSweepPeriod)
+	return float32(progress*float64(width+bandSweepWidth) - bandSweepWidth)
+}
 
 // BandState 是一次轮询得到的光带输入。
 type BandState struct {

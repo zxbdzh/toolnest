@@ -93,3 +93,20 @@ func TestBandAlpha(t *testing.T) {
 		}
 	}
 }
+
+func TestBandSweep(t *testing.T) {
+	const width = 2560
+	for _, test := range []struct {
+		name    string
+		elapsed time.Duration
+		expect  float32
+	}{
+		{"周期开始时在屏幕左外侧", 0, -bandSweepWidth},
+		{"扫到一半时亮光中心在屏幕中间", BandSweepPeriod / 2, (width - bandSweepWidth) / 2},
+		{"一个周期后回到起点", BandSweepPeriod, -bandSweepWidth},
+	} {
+		if got := BandSweep(test.elapsed, width); got != test.expect {
+			t.Errorf("%s: 得到 %v，应为 %v", test.name, got, test.expect)
+		}
+	}
+}
