@@ -26,7 +26,7 @@ type BandState struct {
 	Hint    bool          // 提示开关打开
 	InZone  bool          // 光标在所在屏幕顶部触发区内
 	Button  bool          // 有鼠标键按住
-	Blocked bool          // 前台窗口盖满光标所在屏幕，或属于管理员进程
+	Blocked bool          // 前台窗口属于管理员进程
 	Idle    time.Duration // 光标在触发区内没有移动也没有滚动的时长
 }
 

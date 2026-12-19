@@ -64,7 +64,7 @@ func TestBandVisible(t *testing.T) {
 		{"提示开关关闭", BandState{InZone: true}, false},
 		{"不在触发区", BandState{Hint: true}, false},
 		{"按住鼠标键", BandState{Hint: true, InZone: true, Button: true}, false},
-		{"全屏或管理员窗口", BandState{Hint: true, InZone: true, Blocked: true}, false},
+		{"管理员窗口", BandState{Hint: true, InZone: true, Blocked: true}, false},
 		{"停住未满 2 秒", BandState{Hint: true, InZone: true, Idle: BandIdle - time.Millisecond}, true},
 		{"停住满 2 秒", BandState{Hint: true, InZone: true, Idle: BandIdle}, false},
 	} {

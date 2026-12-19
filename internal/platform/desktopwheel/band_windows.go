@@ -26,7 +26,6 @@ const (
 	bandOpacity = 0.7
 
 	wsPopup          = 0x80000000
-	wsCaption        = 0x00C00000
 	wsExTopmost      = 0x00000008
 	wsExLayered      = 0x00080000
 	wsExNoActivate   = 0x08000000
@@ -52,10 +51,7 @@ var (
 	getCursorPos             = user32.NewProc("GetCursorPos")
 	getAsyncKeyState         = user32.NewProc("GetAsyncKeyState")
 	getForegroundWindow      = user32.NewProc("GetForegroundWindow")
-	getWindowRect            = user32.NewProc("GetWindowRect")
-	getWindowLong            = user32.NewProc("GetWindowLongPtrW")
 	getWindowThreadProcessId = user32.NewProc("GetWindowThreadProcessId")
-	getClassName             = user32.NewProc("GetClassNameW")
 	createSolidBrush         = windows.NewLazySystemDLL("gdi32.dll").NewProc("CreateSolidBrush")
 	// 回调槽位有限且不回收，只创建一次。
 	bandCallback = syscall.NewCallback(bandProc)
@@ -151,7 +147,7 @@ func (band *band) step() time.Duration {
 			Hint:    true,
 			InZone:  true,
 			Button:  buttonHeld(),
-			Blocked: band.blocked(monitor.Monitor),
+			Blocked: band.blocked(),
 			Idle:    time.Duration(now.UnixNano() - band.activeAt.Load()),
 		})
 	}
@@ -186,17 +182,11 @@ func (band *band) apply(want bool, monitor rect, now time.Time) time.Duration {
 	return bandPoll
 }
 
-// blocked 判断此刻滚轮不会触发：前台窗口全屏盖住光标所在屏幕，或属于管理员进程。
-func (band *band) blocked(monitor rect) bool {
+// blocked 判断此刻滚轮不会触发：前台窗口属于管理员进程，那里收不到低级鼠标钩子。全屏窗口不拦。
+func (band *band) blocked() bool {
 	hwnd, _, _ := getForegroundWindow.Call()
 	if hwnd == 0 {
 		return false
-	}
-	var bounds rect
-	getWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&bounds)))
-	style, _, _ := getWindowLong.Call(hwnd, ^uintptr(15)) // GWL_STYLE = -16
-	if style&wsCaption == 0 && covers(bounds, monitor) && !isDesktop(hwnd) {
-		return true
 	}
 	if hwnd != band.foreground {
 		band.foreground, band.elevated = hwnd, elevatedProcess(hwnd)
@@ -229,21 +219,6 @@ func bandProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 	}
 	result, _, _ := defWindowProc.Call(hwnd, uintptr(message), wParam, lParam)
 	return result
-}
-
-func covers(window, monitor rect) bool {
-	return window.Left <= monitor.Left && window.Top <= monitor.Top && window.Right >= monitor.Right && window.Bottom >= monitor.Bottom
-}
-
-// isDesktop 排除桌面窗口：它也没有标题栏且盖满屏幕，但用户点桌面时不该算全屏。
-func isDesktop(hwnd uintptr) bool {
-	var buffer [32]uint16
-	n, _, _ := getClassName.Call(hwnd, uintptr(unsafe.Pointer(&buffer[0])), uintptr(len(buffer)))
-	if n == 0 {
-		return false
-	}
-	name := windows.UTF16ToString(buffer[:n])
-	return name == "Progman" || name == "WorkerW"
 }
 
 func elevatedProcess(hwnd uintptr) bool {
