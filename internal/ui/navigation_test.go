@@ -36,10 +36,13 @@ func TestSettingsUseProgressiveDisclosure(t *testing.T) {
 	controller := New(fixture())
 	controller.ShowSettings()
 	tester := native.NewTester(controller.render, 620, 520)
-	for _, advanced := range []string{"代理模式", "快照目录", "自启时隐藏窗口", "导入旧版快照…"} {
+	for _, advanced := range []string{"代理模式", "快照目录", "导入旧版快照…"} {
 		if tester.HasText(advanced) {
 			t.Fatalf("advanced setting %q leaked into general settings", advanced)
 		}
+	}
+	if _, exists := tester.AccessByRole(native.RoleRadio, "更新"); exists {
+		t.Fatal("更新已有独立入口，不能再出现在设置分类里")
 	}
 	if _, found := tester.Find("保存设置"); found {
 		t.Fatal("unchanged settings should not ask to save")
@@ -52,6 +55,62 @@ func TestSettingsUseProgressiveDisclosure(t *testing.T) {
 	}
 	if !tester.HasText("快照目录") || tester.HasText("导入旧版快照…") {
 		t.Fatal("storage must show the directory and omit inapplicable legacy controls")
+	}
+}
+
+func TestStorageUsesCurrentDirectoryAndConfirmsImport(t *testing.T) {
+	actions := fixture()
+	actions.state.Settings.TextSize = "comfortable"
+	actions.state.Settings.SnapshotDir = `D:\Backups\ToolNest\PATH\snapshots`
+	actions.state.LegacyCount = 3
+	controller := New(actions)
+	controller.ShowSettings()
+	tester := native.NewTester(controller.render, 620, 520)
+	for _, label := range []string{"高级", "管理存储", "复制快照目录", "导入旧版快照…"} {
+		if err := tester.Click(label); err != nil {
+			t.Fatalf("%s: %v", label, err)
+		}
+	}
+	if len(actions.copied) != 1 || actions.copied[0] != actions.state.Settings.SnapshotDir {
+		t.Fatal("复制的不是当前快照目录")
+	}
+	if !tester.HasText("导入旧版快照？") || !controller.modalOpen || len(savedSettings(actions)) != 0 {
+		t.Fatal("导入旧快照应先确认，不提交设置")
+	}
+}
+
+func TestStartupOptionsShareTheSettingsDraft(t *testing.T) {
+	actions := fixture()
+	actions.state.Settings.TextSize = "comfortable"
+	controller := New(actions)
+	controller.ShowSettings()
+	tester := native.NewTester(controller.render, 620, 520)
+	const hidden = "自启直接进入托盘"
+	if toggle, ok := tester.AccessByRole(native.RoleSwitch, hidden); !ok || !toggle.Disabled {
+		t.Fatal("未开启自启时，通用页应显示但禁用自启隐藏开关")
+	}
+	// 行标题与开关同名，按角色点开关本身。
+	startup, ok := tester.AccessByRole(native.RoleSwitch, "开机自启")
+	if !ok || startup.Disabled {
+		t.Fatal("开机自启开关不可用")
+	}
+	tester.ClickAt(startup.Bounds.X+startup.Bounds.W/2, startup.Bounds.Y+startup.Bounds.H/2)
+	if toggle, ok := tester.AccessByRole(native.RoleSwitch, hidden); !ok || toggle.Disabled || !toggle.Checked {
+		t.Fatalf("开启自启时应默认隐藏到托盘，并允许单独修改：自启=%v 隐藏=%v 禁用=%v 选中=%v", controller.draft.LaunchAtLogin, controller.draft.StartInTray, toggle.Disabled, toggle.Checked)
+	}
+	for _, label := range []string{hidden, "关于与更新", "自动检查更新", "应用设置"} {
+		if err := tester.Click(label); err != nil {
+			t.Fatalf("%s: %v", label, err)
+		}
+	}
+	if !controller.draft.LaunchAtLogin || controller.draft.StartInTray || !controller.draft.AutoCheck || len(savedSettings(actions)) != 0 {
+		t.Fatal("跨页修改应保留在同一草稿中，不能提前写入")
+	}
+	if err := tester.Click("取消修改"); err != nil {
+		t.Fatal(err)
+	}
+	if controller.draft != actions.state.Settings {
+		t.Fatal("取消修改应同时还原启动和更新偏好")
 	}
 }
 

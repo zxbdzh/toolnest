@@ -523,6 +523,12 @@ func TestNativeRenderReview(t *testing.T) {
 		{"settings-light", 1180, 780, false, "settings", 0, 1},
 		{"settings-dark", 1180, 780, true, "settings", 0, 1},
 		{"settings-narrow", 620, 520, false, "settings", 0, 1},
+		{"settings-wide", 2048, 1114, true, "settings", 0, 1},
+		{"advanced-light", 1180, 780, false, "settings", 0, 4},
+		{"advanced-narrow", 620, 520, true, "settings", 0, 4},
+		{"storage-light", 1180, 780, false, "settings", 0, 3},
+		{"storage-narrow", 620, 520, true, "settings", 0, 3},
+		{"proxy-dark", 1180, 780, true, "settings", 0, 2},
 		{"proxy-light", 1180, 780, false, "settings", 0, 2},
 		{"proxy-narrow", 620, 520, false, "settings", 0, 2},
 		{"updates-light", 1180, 780, false, "updates", 0, 0},
@@ -550,6 +556,16 @@ func TestNativeRenderReview(t *testing.T) {
 		{"home-result", 1180, 780, false, "home", 0, 0},
 	} {
 		actions := fixture()
+		if screen.page == "settings" {
+			if screen.width == 620 {
+				actions.state.Settings.TextSize = "comfortable"
+			}
+			if screen.settings == 3 {
+				actions.state.Settings.SnapshotDir = `D:\Backups\ToolNest\PATH\snapshots`
+				actions.state.LegacyCount = 3
+				actions.state.LegacyEntries = []app.LegacyEntry{{ID: "startup", Kind: "旧版自启", Description: "登录时启动 ToolNest", Owned: true}}
+			}
+		}
 		if strings.HasPrefix(screen.name, "schedule-") {
 			actions.state.Settings.ScheduleEnabled = true
 			actions.state.Settings.IntervalHours = 168

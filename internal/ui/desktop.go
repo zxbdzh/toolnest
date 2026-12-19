@@ -9,7 +9,7 @@ func (controller *Controller) desktopPage(context *native.Context) {
 	theme := context.Theme()
 	native.Column(context.Key("desktop-content")).FillWidth().MaxWidth(880).AlignSelf(native.Center).Gap(20).Children(func() {
 		groupBox(context, "desktop-switch").Padding(2, 14).Dividers(1, theme.Border).Children(func() {
-			preferenceRow(context, "桌面切换", "在屏幕顶部 8 像素内滚动滚轮，切换虚拟桌面。", false, func() {
+			preference(context, "桌面切换", "在屏幕顶部 8 像素内滚动滚轮，切换虚拟桌面。", func() {
 				enabled := controller.view.Settings.DesktopSwitch
 				if native.Switch(context, &enabled).Label("启用桌面切换").Disabled(controller.busy()).Changed() {
 					if enabled && !controller.view.Settings.LaunchAtLogin {
@@ -19,7 +19,7 @@ func (controller *Controller) desktopPage(context *native.Context) {
 					}
 				}
 			})
-			preferenceRow(context, "顶部提示", "进入触发区时显示一条细线，停留 2 秒后隐去。", false, func() {
+			preference(context, "顶部提示", "进入触发区时显示一条细线，停留 2 秒后隐去。", func() {
 				hint := controller.view.Settings.DesktopSwitchHint
 				if native.Switch(context, &hint).Label("显示顶部提示").Disabled(controller.busy() || !controller.view.Settings.DesktopSwitch).Changed() {
 					controller.saveDesktopHint(hint)
@@ -35,7 +35,7 @@ func (controller *Controller) desktopPage(context *native.Context) {
 			default:
 				status, color = "运行中", theme.Text
 			}
-			preferenceRow(context, "状态", detail, false, func() {
+			preference(context, "状态", detail, func() {
 				swapText(context, "desktop-status", status).FontSize(controlTextSize(context)).TextColor(color).Role(native.RoleStatus)
 			})
 		})

@@ -288,12 +288,6 @@ func sectionPanel(context *native.Context, key any) native.Element {
 	return sectionSurface(context, key)
 }
 
-// compactPanel 让内容型分组随实际行高收口，避免少量列表被拉成整屏白盒；
-// 父容器 Grow(1) 时，横向宽度仍由 FillWidth 保持，纵向只给一个很大的上限。
-func compactPanel(context *native.Context, key any) native.Element {
-	return sectionSurface(context, key).MaxHeight(10000)
-}
-
 // dataTable 把 above（搜索条，可为空）和表头固定在 top（距页面滚动容器顶边的距离）：它们画成
 // 不透明的一块，用负外边距把原生表头盖住，行从它下面穿过；表格放进横向滚动容器，表头跟着它横向移动。
 // 返回的仍是原生表格，保留键盘和选中。

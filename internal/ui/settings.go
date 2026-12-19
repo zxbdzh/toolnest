@@ -13,28 +13,25 @@ func field(context *native.Context, label string, content func()) {
 	width, _ := context.Size()
 	labelWidth := float32(136)
 	if width < 780 {
-		labelWidth = 108
+		labelWidth = 86
 	}
-	native.Row(context.Key(label)).MinHeight(40).Gap(10).AlignItems(native.Center).Children(func() {
+	native.Row(context.Key(label)).MinHeight(46).Gap(10).AlignItems(native.Center).Children(func() {
 		native.Text(context, label).Width(labelWidth).FontSize(controlTextSize(context))
-		native.Row(context).Grow(1).MinWidth(0).Gap(8).Wrap().AlignItems(native.Center).Children(content)
+		native.Row(context).Grow(1).MinWidth(0).Gap(8).AlignItems(native.Center).Children(content)
 	})
 }
 
-// 标题与字段共用起点，仅保留有用途的图标，不添加装饰性副标题。
-func settingsGroup(context *native.Context, title string, icon *native.SVG) {
-	native.Row(context).Height(26).Gap(7).Margin(0, 0, 2, 0).AlignItems(native.Center).Children(func() {
-		if icon != nil {
-			native.Icon(context, icon).Width(15).Height(15).TextColor(context.Theme().TextMuted)
-		}
-		native.Text(context, title).FontSize(detailSize(context)).FontWeight(500).TextColor(context.Theme().TextMuted).Grow(1).MinWidth(0)
+func settingsGroup(context *native.Context, title string, icon *native.SVG, rows func()) {
+	native.Column(context.Key(title)).FillWidth().Gap(4).Children(func() {
+		sectionHeader(context, title, icon, "", nil)
+		groupBox(context, nil).Padding(2, 14).Dividers(1, context.Theme().Border).Children(rows)
 	})
 }
 
 // 分类使用紧凑内嵌分段控件，与主题和字号选项保持同一按压、选中语言。
 func settingsTabs(context *native.Context, selected *int, labels ...string) bool {
 	before := *selected
-	native.Row(context.Key("settings-sections")).FillWidth().Height(44).AlignItems(native.Center).Children(func() {
+	native.Row(context.Key("settings-sections")).FillWidth().Height(controlHeight).AlignItems(native.Center).Children(func() {
 		segmentedControl(context, "settings-category", selected, labels...)
 	})
 	return *selected != before
@@ -60,24 +57,24 @@ func integerInput(context *native.Context, label string, value *int, minimum, ma
 }
 
 func (controller *Controller) scheduleFields(context *native.Context, settings *app.Settings) {
-	preferenceRow(context, "自动备份", "定时检查 PATH，有变化时才保存新快照。", false, func() {
+	preference(context, "自动备份", "定时检查 PATH，有变化时才保存新快照。", func() {
 		native.Switch(context, &settings.ScheduleEnabled).Label("启用自动备份")
 	})
 	if !settings.ScheduleEnabled {
 		return
 	}
-	preferenceRow(context, "计划模式", "", false, func() {
+	preference(context, "计划模式", "", func() {
 		choice(context, "schedule-mode", &settings.ScheduleMode, []string{"间隔备份", "每天定时"}, []string{"interval", "daily"})
 	})
 	if settings.ScheduleMode == "daily" {
-		preferenceRow(context, "本地时间", "", false, func() {
+		preference(context, "本地时间", "", func() {
 			integerInput(context, "每日小时", &settings.DailyHour, 0, 23)
 			native.Text(context, "时")
 			integerInput(context, "每日分钟", &settings.DailyMinute, 0, 59)
 			native.Text(context, "分")
 		})
 	} else {
-		preferenceRow(context, "备份间隔", "", false, func() {
+		preference(context, "备份间隔", "", func() {
 			integerInput(context, "间隔小时", &settings.IntervalHours, 1, 168)
 			native.Text(context, "小时（1–168）").TextColor(context.Theme().TextMuted)
 		})
@@ -134,7 +131,7 @@ func (controller *Controller) settingsPage(context *native.Context) {
 		native.Column(context).FillWidth().Gap(14).Padding(8, 0, 16, 0).Children(func() {
 			switch controller.settingsSection {
 			case 1:
-				controller.appearanceSettings(context)
+				controller.generalSettings(context)
 			case 2:
 				controller.advancedBack(context, "网络连接")
 				controller.networkSettings(context)
@@ -159,82 +156,50 @@ func (controller *Controller) advancedBack(context *native.Context, title string
 }
 
 func (controller *Controller) advancedSettings(context *native.Context) {
-	compactPanel(context, "advanced-options").Padding(0, 0).Dividers(1, context.Theme().Border).Children(func() {
+	groupBox(context, "advanced-options").Padding(2, 14).Dividers(1, context.Theme().Border).Children(func() {
 		preference(context, "网络连接", "仅影响 ToolNest 的联网功能", func() {
-			if secondaryButton(context, "配置代理", controlOptions{key: "configure-proxy"}).Clicked() {
+			if compactAction(context, "配置代理", controlOptions{key: "configure-proxy"}).Clicked() {
 				controller.settingsSection = 2
 			}
 		})
 		preference(context, "备份存储", "查看快照目录或迁移已有数据", func() {
-			if secondaryButton(context, "管理存储", controlOptions{key: "manage-storage"}).Clicked() {
+			if compactAction(context, "管理存储", controlOptions{key: "manage-storage"}).Clicked() {
 				controller.settingsSection = 3
 			}
-		})
-		preference(context, "自启时隐藏窗口", "登录后安静地在托盘中运行", func() {
-			native.Switch(context, &controller.draft.StartInTray).Label("自启直接进入托盘").Disabled(!controller.draft.LaunchAtLogin)
 		})
 	})
 }
 
+// 分组行给右侧控件留足宽度，左侧说明在窄窗内换行。
 func preference(context *native.Context, title, detail string, content func()) {
-	width, _ := context.Size()
-	preferenceRow(context, title, detail, width < 740, content)
-}
-
-// 工具页的开关和短输入框在最小窗口也能并排，只有较长的设置项需要上下排列。
-func preferenceRow(context *native.Context, title, detail string, stacked bool, content func()) {
-	row := native.Row(context.Key(title)).MinHeight(46).Gap(20).AlignItems(native.Center)
-	if stacked {
-		row.Column().AlignItems(native.Stretch).Gap(6).Padding(8, 0)
-	}
-	row.Children(func() {
-		label := native.Row(context).Gap(10).MinWidth(0).AlignItems(native.Center)
-		if stacked {
-			label.FillWidth()
-		} else {
-			label.Grow(1)
-		}
-		label.Children(func() {
-			var icon *native.SVG
-			switch title {
-			case "主题":
-				icon = eyeIcon
-			case "字号":
-				icon = textSizeIcon
-			case "开机自启":
-				icon = powerIcon
-			case "关闭窗口":
-				icon = windowCloseIcon
+	native.Row(context.Key(title)).MinHeight(46).Padding(4, 0).Gap(12).AlignItems(native.Center).Children(func() {
+		native.Column(context).Grow(1).MinWidth(0).Gap(1).Children(func() {
+			native.Text(context, title).FontSize(controlTextSize(context))
+			if detail != "" {
+				swapText(context, "detail", detail).FontSize(detailSize(context)).TextColor(context.Theme().TextMuted).LineHeight(1.35)
 			}
-			if icon != nil {
-				native.Row(context).Width(28).Height(28).Radius(9).Justify(native.Center).AlignItems(native.Center).
-					Background(context.Theme().Accent.Alpha(0.07)).Children(func() {
-					native.Icon(context, icon).Width(16).Height(16).TextColor(context.Theme().Accent)
-				})
-			}
-			native.Column(context).Grow(1).MinWidth(0).Gap(1).Children(func() {
-				native.Text(context, title).FontSize(controlTextSize(context))
-				if detail != "" {
-					swapText(context, "detail", detail).FontSize(detailSize(context)).TextColor(context.Theme().TextMuted).LineHeight(1.35)
-				}
-			})
 		})
 		native.Row(context).Gap(8).AlignItems(native.Center).Children(content)
 	})
 }
 
-func (controller *Controller) appearanceSettings(context *native.Context) {
-	compactPanel(context, "appearance").Padding(0, 0).Gap(0).Dividers(1, context.Theme().Border).Children(func() {
+func (controller *Controller) generalSettings(context *native.Context) {
+	settingsGroup(context, "外观", textSizeIcon, func() {
 		preference(context, "主题", "", func() {
 			choice(context, "theme", &controller.draft.Theme, []string{"跟随系统", "浅色", "深色"}, []string{"system", "light", "dark"})
 		})
 		preference(context, "字号", "", func() {
 			choice(context, "text-size", &controller.draft.TextSize, []string{"小", "标准", "大"}, []string{"compact", "standard", "comfortable"})
 		})
-		preference(context, "开机自启", "登录后在后台运行", func() {
+	})
+	settingsGroup(context, "启动与关闭", powerIcon, func() {
+		preference(context, "开机自启", "登录 Windows 后启动 ToolNest", func() {
 			if native.Switch(context, &controller.draft.LaunchAtLogin).Label("开机自启").Changed() && controller.draft.LaunchAtLogin {
 				controller.draft.StartInTray = true
 			}
+		})
+		preference(context, "自启时隐藏窗口", "启动后只在托盘显示图标", func() {
+			native.Switch(context, &controller.draft.StartInTray).Label("自启直接进入托盘").Disabled(!controller.draft.LaunchAtLogin)
 		})
 		preference(context, "关闭窗口", "", func() {
 			choice(context, "close-behavior", &controller.draft.CloseBehavior, []string{"每次询问", "隐藏托盘", "退出应用"}, []string{"ask", "tray", "exit"})
@@ -243,85 +208,33 @@ func (controller *Controller) appearanceSettings(context *native.Context) {
 			native.Text(context, "当前托盘不可用，关闭时会再次确认。").FontSize(detailSize(context)).TextColor(context.Theme().Warning).Padding(8, 0)
 		}
 	})
-	// 快捷键和通用设置共享同一套字段行语法，只换分组标题和图标。
-	compactPanel(context, "shortcuts").Padding(0, 0).Gap(0).Dividers(1, context.Theme().Border).Children(func() {
-		settingsGroup(context, "快捷操作", keyboardIcon)
-		field(context, "切换页面", func() {
-			native.Text(context, "Ctrl+1–6").FontSize(controlTextSize(context)).Font("Cascadia Mono")
-			native.Text(context, "概览、PATH 保护、快照、自动备份、活动记录、桌面切换").FontSize(detailSize(context)).TextColor(context.Theme().TextMuted)
-		})
-		field(context, "打开设置", func() {
-			native.Text(context, "Ctrl+,").FontSize(controlTextSize(context)).Font("Cascadia Mono")
-		})
-		field(context, "重新读取", func() {
-			native.Text(context, "Ctrl+R").FontSize(controlTextSize(context)).Font("Cascadia Mono")
-		})
+	settingsGroup(context, "快捷键", keyboardIcon, func() {
+		for _, shortcut := range []struct{ action, detail, keys string }{
+			{"切换页面", "概览、PATH 保护、快照、自动备份、活动记录、桌面切换", "Ctrl+1–6"},
+			{"打开设置", "", "Ctrl+,"},
+			{"重新读取", "", "Ctrl+R"},
+		} {
+			preference(context, shortcut.action, shortcut.detail, func() {
+				native.Text(context, shortcut.keys).FontSize(controlTextSize(context)).Font("Cascadia Mono")
+			})
+		}
 	})
 }
 
-func (controller *Controller) generalStatus(context *native.Context) {
-	theme := context.Theme()
-	count, latest := validSnapshotSummary(controller.view.Snapshots)
-	status, frequency := scheduleSummary(controller.view)
-	rows := []struct {
-		label, value, detail string
-		action               func()
-	}{
-		{"PATH 条目", fmt.Sprintf("用户 %d 项 · 系统 %d 项", len(controller.view.User.Entries), len(controller.view.System.Entries)), scopeSummary(controller.view.User) + " · " + scopeSummary(controller.view.System), func() { controller.page, controller.tab = "path", 0 }},
-		{"快照保护", fmt.Sprintf("%d 份可用", count), "手动清理前保留 · 恢复前自动创建保护快照", func() { controller.page, controller.tab = "path", 1 }},
-		{"自动备份", status, frequency, func() { controller.page, controller.tab = "path", 2 }},
-	}
-	if count > 0 {
-		rows[1].value += " · 最近 " + displayTime(latest.CreatedAt)
-	}
-	if controller.view.Settings.ScheduleEnabled {
-		rows[2].value += " · " + frequency
-	}
-	for index, row := range rows {
-		value, detail, action := row.value, row.detail, row.action
-		native.Row(context.Key(fmt.Sprintf("general-status-%d", index))).MinHeight(52).Gap(9).AlignItems(native.Center).Children(func() {
-			native.Icon(context, statusIcon(index)).Width(16).Height(16).TextColor(theme.TextMuted)
-			native.Text(context, row.label).FontSize(controlTextSize(context)).Width(88).TextColor(theme.TextMuted)
-			native.Column(context).Grow(1).MinWidth(0).Gap(1).Children(func() {
-				swapText(context, "status-value", value).FontSize(controlTextSize(context)).FontWeight(500).SingleLine().Tooltip(value)
-				native.Text(context, detail).FontSize(detailSize(context)).TextColor(theme.TextMuted).SingleLine().Tooltip(detail)
-			})
-			if compactAction(context, "查看", controlOptions{key: fmt.Sprintf("general-status-open-%d", index), label: "查看" + row.label, icon: chevronRightIcon}).Clicked() {
-				action()
-			}
-		})
-		if index < len(rows)-1 {
-			divider(context)
-		}
-	}
-}
-
-func statusIcon(index int) *native.SVG {
-	switch index {
-	case 0:
-		return shieldIcon
-	case 1:
-		return archiveIcon
-	default:
-		return clockIcon
-	}
-}
-
 func (controller *Controller) networkSettings(context *native.Context) {
-	compactPanel(context, "network").Padding(0, 0).Gap(4).Children(func() {
+	groupBox(context, "network").Padding(2, 14).Dividers(1, context.Theme().Border).Children(func() {
 		field(context, "代理模式", func() {
 			choice(context, "proxy-mode", &controller.draft.ProxyMode, []string{"跟随系统", "直连", "自定义"}, []string{"system", "direct", "custom"})
 		})
-		divider(context)
 		if controller.draft.ProxyMode == "custom" {
 			field(context, "代理地址", func() {
-				textInput(context, "proxy-url", &controller.draft.ProxyURL, "http://127.0.0.1:7890 或 socks5://…", "代理地址")
+				textInput(context, "proxy-url", &controller.draft.ProxyURL, "http://127.0.0.1:7890 或 socks5://…", "代理地址").Grow(1)
 			})
 			field(context, "代理账号", func() {
-				textInput(context, "proxy-username", &controller.draft.ProxyUsername, "可选", "代理账号")
+				textInput(context, "proxy-username", &controller.draft.ProxyUsername, "可选", "代理账号").Grow(1)
 			})
 			field(context, "代理密码", func() {
-				textInput(context, "proxy-password", &controller.draft.ProxyPassword, "留空保留已保存密码", "代理密码").Password()
+				textInput(context, "proxy-password", &controller.draft.ProxyPassword, "留空保留已保存密码", "代理密码").Grow(1).Password()
 			})
 		} else {
 			detail := "沿用系统或环境变量中的代理设置。"
@@ -330,7 +243,7 @@ func (controller *Controller) networkSettings(context *native.Context) {
 			}
 			native.Text(context, detail).FontSize(controlTextSize(context)).TextColor(context.Theme().TextMuted).Padding(8, 0)
 		}
-		field(context, "连接测试", func() {
+		field(context, "更新服务", func() {
 			if secondaryButton(context, "测试连接", controlOptions{key: "test-proxy", label: "使用草稿测试连接", disabled: controller.busy() || controller.view.ProxyTesting}).Clicked() {
 				settings := controller.draft
 				if err := validateDraft(settings); err != nil {
@@ -344,33 +257,32 @@ func (controller *Controller) networkSettings(context *native.Context) {
 			}
 		})
 	})
-	native.Text(context, "测试使用当前填写的配置，不会保存。自定义代理失败时不会切换为直连，也不会改变系统代理。").FontSize(detailSize(context)).TextColor(context.Theme().TextMuted)
+	native.Text(context, "测试不保存、不改系统代理。代理失败时不转直连。").FontSize(detailSize(context)).TextColor(context.Theme().TextMuted)
 }
 
 func (controller *Controller) storageSettings(context *native.Context) {
-	compactPanel(context, "storage").Padding(0, 0).Gap(4).Children(func() {
-		field(context, "快照目录", func() {
+	groupBox(context, "storage").Padding(2, 14).Dividers(1, context.Theme().Border).Children(func() {
+		native.Column(context).FillWidth().Gap(8).Padding(10, 0).Children(func() {
+			native.Text(context, "快照目录").FontSize(controlTextSize(context))
 			directory := controller.view.Settings.SnapshotDir
-			textInput(context, "snapshot-directory", &directory, "", "当前快照目录").ReadOnly(true)
-			if secondaryButton(context, "迁移…", controlOptions{key: "migrate-storage", disabled: controller.busy()}).Clicked() {
-				controller.chooseSnapshotDirectory()
-			}
+			textInput(context, "snapshot-directory", &directory, "", "当前快照目录").ReadOnly(true).FillWidth().Tooltip(directory)
+			native.Row(context).Gap(8).Wrap().Children(func() {
+				if secondaryButton(context, "迁移…", controlOptions{key: "migrate-storage", disabled: controller.busy()}).Clicked() {
+					controller.chooseSnapshotDirectory()
+				}
+				if secondaryButton(context, "重新检查目录", controlOptions{key: "recheck-storage", disabled: controller.busy()}).Clicked() {
+					controller.launch("重新检查目录", controller.actions.Refresh)
+				}
+				if secondaryButton(context, "复制快照目录", controlOptions{key: "copy-storage"}).Clicked() {
+					controller.actions.Copy(controller.view.Settings.SnapshotDir)
+				}
+			})
 		})
-		native.Row(context).Gap(8).Children(func() {
-			if secondaryButton(context, "重新检查目录", controlOptions{key: "recheck-storage", disabled: controller.busy()}).Clicked() {
-				controller.launch("重新检查目录", controller.actions.Refresh)
-			}
-			if secondaryButton(context, "复制快照目录", controlOptions{key: "copy-storage"}).Clicked() {
-				controller.actions.Copy(controller.view.Settings.SnapshotDir)
-			}
-		})
-		divider(context)
 		preference(context, "用户数据", "查看本机保存的配置与记录", func() {
 			if secondaryButton(context, "打开数据目录", controlOptions{key: "open-data"}).Clicked() {
 				controller.actions.OpenDataDirectory()
 			}
 		})
-		divider(context)
 		if controller.view.LegacyCount > 0 {
 			preference(context, "旧版快照", fmt.Sprintf("检测到 %d 份可导入快照", controller.view.LegacyCount), func() {
 				if secondaryButton(context, "导入旧版快照…", controlOptions{key: "import-legacy", disabled: controller.busy()}).Clicked() {
