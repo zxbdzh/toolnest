@@ -156,7 +156,7 @@ func controlButton(context *native.Context, kind buttonKind, text string, option
 			native.Icon(context, options.icon).Width(16).Height(16).TextColor(foreground)
 		}
 		// 可见文字保持简洁，辅助名称由 ButtonBase.Label 提供；两者不互相覆盖。
-		native.Text(context, text).FontSize(size).TextColor(foreground).SingleLine()
+		swapText(context, "label", text).FontSize(size).TextColor(foreground).SingleLine()
 	})
 	return button
 }

@@ -52,20 +52,20 @@ func (controller *Controller) homeProtection(context *native.Context) {
 			})
 			native.Column(context).Grow(1).MinWidth(0).Gap(4).Children(func() {
 				native.Text(context, "当前环境").FontSize(sectionSize(context)).FontWeight(500)
-				native.Text(context, summary).FontSize(controlTextSize(context)).TextColor(theme.TextMuted).SingleLine().Tooltip(summary)
+				swapText(context, "home-summary", summary).FontSize(controlTextSize(context)).TextColor(theme.TextMuted).SingleLine().Tooltip(summary)
 			})
 			if primaryButton(context, "立即备份", controlOptions{key: "home-backup", label: "备份当前环境", icon: backupIcon, disabled: controller.busy()}).Clicked() {
 				controller.launch("创建快照", controller.actions.Backup)
 			}
 		})
 		native.Row(context).Gap(14).AlignItems(native.Center).Wrap().Children(func() {
-			native.Textf(context, "用户 PATH · %d 项", len(controller.view.User.Entries)).FontSize(controlTextSize(context))
-			native.Textf(context, "系统 PATH · %d 项", len(controller.view.System.Entries)).FontSize(controlTextSize(context))
+			swapText(context, "home-user-count", fmt.Sprintf("用户 PATH · %d 项", len(controller.view.User.Entries))).FontSize(controlTextSize(context))
+			swapText(context, "home-system-count", fmt.Sprintf("系统 PATH · %d 项", len(controller.view.System.Entries))).FontSize(controlTextSize(context))
 			status, frequency := scheduleSummary(controller.view)
 			if controller.view.Settings.ScheduleEnabled {
 				status += " · " + frequency
 			}
-			native.Text(context, "自动备份 · "+status).FontSize(controlTextSize(context)).TextColor(theme.TextMuted).Grow(1).MinWidth(0).SingleLine().Tooltip(status)
+			swapText(context, "home-schedule", "自动备份 · "+status).FontSize(controlTextSize(context)).TextColor(theme.TextMuted).Grow(1).MinWidth(0).SingleLine().Tooltip(status)
 			if quietButton(context, "查看 PATH", controlOptions{icon: chevronRightIcon}).Clicked() {
 				controller.page, controller.tab = "path", 0
 			}
@@ -178,7 +178,7 @@ func sectionHeader(context *native.Context, title string, icon *native.SVG, acti
 		if icon != nil {
 			native.Icon(context, icon).Width(16).Height(16).TextColor(context.Theme().TextMuted)
 		}
-		native.Text(context, title).FontSize(sectionSize(context)).FontWeight(500).Grow(1).MinWidth(0)
+		swapText(context, "section-title", title).FontSize(sectionSize(context)).FontWeight(500).Grow(1).MinWidth(0)
 		if action != "" {
 			if compactAction(context, action, controlOptions{label: action, icon: chevronRightIcon}).Clicked() {
 				onClick()

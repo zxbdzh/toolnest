@@ -169,7 +169,7 @@ func (controller *Controller) restoreDialog(context *native.Context, tableHeight
 		}
 	})
 	if !controller.previewReady && controller.modalError == "" {
-		native.Text(context, "正在读取并校验恢复预览…").Role(native.RoleStatus)
+		swapText(context, "restore-preview-loading", "正在读取并校验恢复预览…").Role(native.RoleStatus)
 	}
 	native.Column(context.Key("restore-changes")).Height(max(100, tableHeight)).Children(func() {
 		if controller.previewReady {
@@ -195,7 +195,7 @@ func (controller *Controller) restoreDialog(context *native.Context, tableHeight
 func (controller *Controller) closeDialog(context *native.Context) {
 	native.Text(context, "关闭 ToolNest").FontSize(sectionSize(context)).Bold()
 	if controller.busy() {
-		native.Text(context, "正在执行操作。可取消关闭继续等待；业务层未允许安全退出时保留窗口，不会中途强杀写入。").TextColor(context.Theme().Warning)
+		swapText(context, "close-waiting", "正在执行操作。可取消关闭继续等待；业务层未允许安全退出时保留窗口，不会中途强杀写入。").TextColor(context.Theme().Warning)
 	}
 	native.RadioGroup(context, func() {
 		native.Radio(context, &controller.closeChoice, "tray", "隐藏到托盘，继续应用内计划").Disabled(!controller.view.TrayAvailable)

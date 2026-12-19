@@ -2,7 +2,9 @@ package ui
 
 import (
 	"fmt"
+	"math"
 	"strings"
+	"time"
 
 	native "github.com/egoist/mygo/ui"
 )
@@ -49,7 +51,7 @@ func (controller *Controller) updateNotice(context *native.Context) {
 	}
 	noticePanel(context, "update-notice").Row().Gap(8).Children(func() {
 		native.Icon(context, updateIcon).Width(18).Height(18).TextColor(context.Theme().TextMuted)
-		native.Text(context, message).FontSize(controlTextSize(context)).Grow(1).MinWidth(0).SingleLine().Tooltip(message).Role(native.RoleStatus)
+		swapText(context, "update-notice", message).FontSize(controlTextSize(context)).Grow(1).MinWidth(0).SingleLine().Tooltip(message).Role(native.RoleStatus)
 		if secondaryButton(context, "查看更新", controlOptions{key: "view-update", icon: eyeIcon, height: 34}).Clicked() {
 			controller.ShowUpdates()
 		}
@@ -71,7 +73,7 @@ func (controller *Controller) exitNotice(context *native.Context) {
 		message = "正在保存并安全退出…"
 	}
 	noticePanel(context, "exit-wait").Row().Gap(12).Children(func() {
-		native.Text(context, message).FontSize(detailSize(context)).Role(native.RoleStatus).Grow(1)
+		swapText(context, "exit-notice", message).FontSize(detailSize(context)).Role(native.RoleStatus).Grow(1)
 		if actions, ok := controller.actions.(interface{ CancelExit() }); ok {
 			if secondaryButton(context, "取消等待", controlOptions{key: "cancel-exit", height: 34, disabled: controller.view.ExitCommitting}).Clicked() {
 				actions.CancelExit()
@@ -87,17 +89,33 @@ func (controller *Controller) updateProgress(context *native.Context) {
 		phase = update.State
 	}
 	if phase == "checking" {
-		native.Text(context, "正在检查更新…").Role(native.RoleStatus).FontSize(detailSize(context))
+		swapText(context, "update-phase", "正在检查更新…").Role(native.RoleStatus).FontSize(detailSize(context))
 		return
 	}
 	if phase == "verifying" {
-		native.Text(context, "下载完成，正在校验签名与文件…").Role(native.RoleStatus).FontSize(detailSize(context))
+		swapText(context, "update-phase", "下载完成，正在校验签名与文件…").Role(native.RoleStatus).FontSize(detailSize(context))
 		return
 	}
 	if phase != "downloading" {
 		return
 	}
-	native.Progress(context, max(0, min(1, update.Progress))).FillWidth().Label("更新下载进度")
+	target := float32(max(0, min(1, update.Progress)))
+	shown := controller.progressShown
+	if context.Preferences().ReduceMotion {
+		shown = target
+	} else if now := context.Now(); now.After(controller.progressAt) {
+		// 进度条平滑推进：按经过的时间向真实进度靠拢，同一帧内的重复构建不会重复推进。
+		shown += (target - shown) * float32(1-math.Exp(-float64(now.Sub(controller.progressAt))/float64(120*time.Millisecond)))
+		controller.progressAt = now
+	}
+	if target-shown < 0.002 && shown-target < 0.002 {
+		shown = target
+	}
+	if shown != target {
+		context.After(40 * time.Millisecond)
+	}
+	controller.progressShown = shown
+	native.Progress(context, float64(shown)).FillWidth().Label("更新下载进度")
 	message := "正在连接下载服务…"
 	if update.Total > 0 {
 		message = fmt.Sprintf("%.0f%% · %s / %s", max(0, min(1, update.Progress))*100, downloadSize(update.Downloaded), downloadSize(update.Total))
@@ -105,7 +123,8 @@ func (controller *Controller) updateProgress(context *native.Context) {
 			message += fmt.Sprintf(" · %s/s", downloadSize(int64(update.BytesPerSecond)))
 		}
 	}
-	native.Text(context, message).FontSize(detailSize(context)).TextColor(context.Theme().TextMuted).Role(native.RoleStatus)
+	// 数字等宽（tnum），否则 1 和 0 宽度不同，下载时整行会左右抖。
+	native.Text(context, message).FontSize(detailSize(context)).TextColor(context.Theme().TextMuted).Role(native.RoleStatus).FontFeatures("tnum")
 }
 
 func downloadSize(bytes int64) string {

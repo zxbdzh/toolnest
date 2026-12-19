@@ -90,7 +90,7 @@ func (controller *Controller) pathPane(context *native.Context, key, title strin
 			})
 		}
 		native.Row(context).Gap(8).Children(func() {
-			native.Textf(context, "%d / %d 项", len(entries), len(scope.Entries)).FontSize(detailSize(context)).TextColor(context.Theme().TextMuted).Grow(1)
+			swapText(context, "entry-count", fmt.Sprintf("%d / %d 项", len(entries), len(scope.Entries))).FontSize(detailSize(context)).TextColor(context.Theme().TextMuted).Grow(1)
 			valid := pane.selected >= 0 && pane.selected < len(entries)
 			view := secondaryButton(context, "查看原值", controlOptions{key: "view-" + key, label: title + "查看选中原值", icon: eyeIcon, disabled: !valid, height: 34})
 			// 回车提交表格与点击按钮打开同一个气泡。
@@ -163,7 +163,7 @@ func (controller *Controller) snapshotToolbar(context *native.Context, width flo
 		if count != len(filtered) {
 			validText += fmt.Sprintf(" · %d 份需检查", len(filtered)-count)
 		}
-		native.Text(context, validText).FontSize(detailSize(context)).TextColor(theme.TextMuted)
+		swapText(context, "snapshot-count", validText).FontSize(detailSize(context)).TextColor(theme.TextMuted)
 		if count > 0 && width >= 900 {
 			native.Text(context, "最近 "+displayTime(latest.CreatedAt)+" · "+operationLabel(latest.Source)+" · "+scopeSummary(latest.User)+" / "+scopeSummary(latest.System)).
 				FontSize(detailSize(context)).TextColor(theme.TextMuted).Grow(1).MinWidth(0).SingleLine().Tooltip("最近 " + displayTime(latest.CreatedAt) + " · " + operationLabel(latest.Source))

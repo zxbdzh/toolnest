@@ -210,7 +210,7 @@ func preference(context *native.Context, title, detail string, content func()) {
 			native.Column(context).Grow(1).MinWidth(0).Gap(1).Children(func() {
 				native.Text(context, title).FontSize(controlTextSize(context))
 				if detail != "" {
-					native.Text(context, detail).FontSize(detailSize(context)).TextColor(context.Theme().TextMuted).LineHeight(1.35)
+					swapText(context, "detail", detail).FontSize(detailSize(context)).TextColor(context.Theme().TextMuted).LineHeight(1.35)
 				}
 			})
 		})
@@ -278,7 +278,7 @@ func (controller *Controller) generalStatus(context *native.Context) {
 			native.Icon(context, statusIcon(index)).Width(16).Height(16).TextColor(theme.TextMuted)
 			native.Text(context, row.label).FontSize(controlTextSize(context)).Width(88).TextColor(theme.TextMuted)
 			native.Column(context).Grow(1).MinWidth(0).Gap(1).Children(func() {
-				native.Text(context, value).FontSize(controlTextSize(context)).FontWeight(500).SingleLine().Tooltip(value)
+				swapText(context, "status-value", value).FontSize(controlTextSize(context)).FontWeight(500).SingleLine().Tooltip(value)
 				native.Text(context, detail).FontSize(detailSize(context)).TextColor(theme.TextMuted).SingleLine().Tooltip(detail)
 			})
 			if compactAction(context, "查看", controlOptions{key: fmt.Sprintf("general-status-open-%d", index), label: "查看" + row.label, icon: chevronRightIcon}).Clicked() {
@@ -335,7 +335,7 @@ func (controller *Controller) networkSettings(context *native.Context) {
 				}
 			}
 			if controller.view.ProxyTesting {
-				native.Text(context, "正在测试…").FontSize(controlTextSize(context)).Role(native.RoleStatus)
+				swapText(context, "proxy-testing", "正在测试…").FontSize(controlTextSize(context)).Role(native.RoleStatus)
 			}
 		})
 	})
@@ -404,14 +404,14 @@ func (controller *Controller) updateSettings(context *native.Context) {
 	})
 	divider(context)
 	if update.Available != "" {
-		native.Text(context, "可用版本 "+update.Available).FontSize(controlTextSize(context)).FontWeight(600)
+		swapText(context, "available-version", "可用版本 "+update.Available).FontSize(controlTextSize(context)).FontWeight(600)
 	}
 	controller.updateProgress(context)
 	if update.Error != "" {
 		if update.RolledBack {
 			native.Text(context, "已回退至 "+controller.view.Version+"，快照和设置已保留。").FontSize(controlTextSize(context)).FontWeight(600)
 		}
-		native.Text(context, update.Error).FontSize(controlTextSize(context)).TextColor(context.Theme().Danger).Selectable()
+		swapText(context, "update-error", update.Error).FontSize(controlTextSize(context)).TextColor(context.Theme().Danger).Selectable()
 		if update.State == "blocked" && len(controller.view.Problems) > 0 {
 			native.Text(context, "先处理数据目录或读取问题，再重新尝试更新。").FontSize(controlTextSize(context))
 			if secondaryButton(context, "处理数据问题", controlOptions{key: "handle-data-problem"}).Clicked() {

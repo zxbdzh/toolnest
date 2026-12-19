@@ -48,8 +48,10 @@ type Controller struct {
 	modal              string
 	modalOpen          bool
 	modalError         string
-	bubbleOpen         bool   // 信息气泡是否打开
-	bubbleSite         string // 打开气泡的触发点
+	bubbleOpen         bool      // 信息气泡是否打开
+	bubbleSite         string    // 打开气泡的触发点
+	progressShown      float32   // 进度条当前显示值
+	progressAt         time.Time // 进度条上一次推进的时间
 	preview            app.Preview
 	previewReady       bool
 	previewGeneration  uint64
@@ -409,11 +411,11 @@ func (controller *Controller) footer(context *native.Context) {
 	glassSurface(native.Row(context.Key("footer")).FillWidth().MinHeight(36).
 		Margin(0, 12, 12, 0).Padding(4, contentInset(width-sidebarWidth(width))).Gap(6).Wrap(), 20).Children(func() {
 		if status != "" {
-			native.Text(context, status).FontSize(detailSize(context)).TextColor(context.Theme().TextMuted).SingleLine().Grow(1).MinWidth(0).Role(native.RoleStatus)
+			swapText(context, "footer-status", status).FontSize(detailSize(context)).TextColor(context.Theme().TextMuted).SingleLine().Grow(1).MinWidth(0).Role(native.RoleStatus)
 		} else if result && duplicateResultStatus && kind != "error" {
 			// 只有业务状态是同一次操作的重复回执时，才在状态栏保留结果标题；
 			// 错误优先级和后续连接测试回执都不会被旧结果文字挤掉。
-			native.Text(context, controller.view.Result.Title).FontSize(detailSize(context)).TextColor(context.Theme().Text).SingleLine().Grow(1).MinWidth(0).Role(native.RoleStatus).Tooltip(controller.view.Result.Message)
+			swapText(context, "footer-result", controller.view.Result.Title).FontSize(detailSize(context)).TextColor(context.Theme().Text).SingleLine().Grow(1).MinWidth(0).Role(native.RoleStatus).Tooltip(controller.view.Result.Message)
 		} else {
 			native.Spacer(context)
 		}
@@ -472,8 +474,8 @@ func (controller *Controller) statusbar(context *native.Context) {
 		problem := controller.view.Problems[0]
 		noticePanel(context, "actionable-problem").Children(func() {
 			native.Column(context).MinWidth(0).Gap(4).Children(func() {
-				native.Text(context, problem.Title).FontSize(controlTextSize(context)).FontWeight(600).Role(native.RoleAlert)
-				native.Text(context, problem.Message).FontSize(detailSize(context)).TextColor(context.Theme().TextMuted).SingleLine().Tooltip(problem.Message)
+				swapText(context, "problem-title", problem.Title).FontSize(controlTextSize(context)).FontWeight(600).Role(native.RoleAlert)
+				swapText(context, "problem-message", problem.Message).FontSize(detailSize(context)).TextColor(context.Theme().TextMuted).SingleLine().Tooltip(problem.Message)
 			})
 			native.Row(context).Gap(8).Wrap().Children(func() {
 				label := "重新读取"
@@ -502,7 +504,7 @@ func (controller *Controller) statusbar(context *native.Context) {
 	if err != "" {
 		noticePanel(context, "error").Row().Gap(8).Children(func() {
 			native.Text(context, "!").FontWeight(600).TextColor(context.Theme().Warning).Width(12)
-			native.Text(context, errorSummary(err)).Role(native.RoleAlert).FontSize(detailSize(context)).TextColor(context.Theme().TextMuted).SingleLine().Grow(1).MinWidth(0)
+			swapText(context, "error-summary", errorSummary(err)).Role(native.RoleAlert).FontSize(detailSize(context)).TextColor(context.Theme().TextMuted).SingleLine().Grow(1).MinWidth(0)
 			detail := secondaryButton(context, "错误详情", controlOptions{key: "error-detail", icon: eyeIcon, height: 32})
 			controller.infoBubble(context, detail, "error-detail", detail.Clicked(), func() {
 				controller.showText("错误详情", err)

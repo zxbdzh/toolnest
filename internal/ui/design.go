@@ -143,6 +143,29 @@ func bubbleTransition(context *native.Context) native.ElementTransition {
 	}
 }
 
+// swapTransition：文字内容变化时旧值淡出、新值淡入；减少动态效果时直接替换。
+func swapTransition(context *native.Context) native.ElementTransition {
+	if context.Preferences().ReduceMotion {
+		return native.ElementTransition{Duration: -1}
+	}
+	return native.ElementTransition{
+		Duration:     160 * time.Millisecond,
+		ExitDuration: 110 * time.Millisecond,
+		Colors:       true,
+		Enter:        &native.Motion{Opacity: 0},
+		Exit:         &native.Motion{Opacity: 0},
+	}
+}
+
+// swapText 让文字在内容变化时淡换，而不是瞬间替换；内容不变时保持同一个元素。
+// 每帧都在变的文字（下载字节量、速率）不要用它，否则会一直闪。
+func swapText(context *native.Context, key, text string) native.Element {
+	if context.Preferences().ReduceMotion {
+		return native.Text(context, text)
+	}
+	return native.Text(context.Key(key+":"+text), text).Transition(swapTransition(context))
+}
+
 // selectionStretch 按移动速度把选中底沿运动方向拉长：移动越快越长，静止和到位后回到原尺寸。
 func selectionStretch(speed float32) float32 {
 	return min(max(speed, -speed)*0.02, 16)
