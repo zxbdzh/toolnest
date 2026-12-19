@@ -246,7 +246,7 @@ public static class BackgroundDesktop {
   Invoke-Control '应用设置';Invoke-Control '高级';Invoke-Control '配置代理';Capture-Page 'proxy-settings'
   Invoke-Control '直连';Invoke-Control '保存设置'
   Invoke-Control '概览'
-  Invoke-Control '备份当前环境'
+  Invoke-Control '立即备份'
   $homeSnapshots=@(Wait-SnapshotCount 1)
   $result.homeBackupInvoked=$true
   Capture-Page 'home-light'

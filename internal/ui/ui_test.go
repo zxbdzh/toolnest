@@ -161,6 +161,8 @@ func TestScrolledPageKeepsTableHeaderAndToolbarInStep(t *testing.T) {
 		t.Fatalf("search %.0f..%.0f, header %.0f..%.0f, row %.0f..%.0f: not stacked", search.Y, search.Y+search.H, head.Y, head.Y+head.H, row.Y, row.Y+row.H)
 	}
 	restGap := head.Y - search.Y
+	scopeSwitch, _ := tester.Find("用户 PATH")
+	restScope := search.Y - scopeSwitch.Y
 	tester.Scroll(300, 250, 40, 0)
 	tester.Frame()
 	movedHead, _ := tester.Find("路径 · 只读")
@@ -174,10 +176,12 @@ func TestScrolledPageKeepsTableHeaderAndToolbarInStep(t *testing.T) {
 		t.Fatalf("page scroll %.0f did not compact the toolbar", controller.pageScroll().Y)
 	}
 	pin := controller.pinTop()
+	scope, _ := tester.Find("用户 PATH")
 	search, _ = tester.Find("用户 PATH搜索")
 	stuck, _ := tester.Find("路径 · 只读")
-	if math.Abs(float64(search.Y-pin)) > 0.5 || math.Abs(float64(stuck.Y-search.Y-restGap)) > 0.5 {
-		t.Fatalf("search at %.1f and header at %.1f, want %.1f and %.1f", search.Y, stuck.Y, pin, pin+restGap)
+	// 范围切换、搜索框、表头是一整块固定带：带顶贴着胶囊下沿，块内间距不变。
+	if math.Abs(float64(scope.Y-pin)) > 0.5 || math.Abs(float64(search.Y-scope.Y-restScope)) > 0.5 || math.Abs(float64(stuck.Y-search.Y-restGap)) > 0.5 {
+		t.Fatalf("scope switch at %.1f, search at %.1f and header at %.1f, want %.1f, %.1f and %.1f", scope.Y, search.Y, stuck.Y, pin, pin+restScope, pin+restScope+restGap)
 	}
 	if err := tester.Click("复制选中"); err != nil {
 		t.Fatalf("button in the scrolled page: %v", err)
@@ -606,7 +610,7 @@ func TestSystemMaterialFallbackKeepsOpaqueSurfaces(t *testing.T) {
 			tester := native.NewTesterWith(controller.render, 1180, 780,
 				native.TesterOptions{Preferences: scenario.preferences})
 			tester.SetVibrancy(scenario.vibrancy)
-			if !tester.HasText("当前环境") || !tester.HasText("最近快照") {
+			if !tester.HasText("备份状态") || !tester.HasText("当前 PATH") {
 				t.Fatal("opaque fallback lost the home page content")
 			}
 			image := tester.Image()

@@ -23,7 +23,7 @@ type Controller struct {
 	page             string
 	settingsSection  int
 	tab              int
-	narrowScope      int
+	pathScope        int
 	split            float32
 	snapshotSplit    float32
 	panes            [2]pathPane
@@ -251,7 +251,7 @@ func (controller *Controller) render(context *native.Context) {
 				native.Column(context.Key(controller.page)).FillWidth().Padding(controller.contentTop(), inset, contentBottom, inset).Gap(6).Children(func() {
 					switch controller.page {
 					case "home":
-						controller.homePage(context, contentWidth)
+						controller.homePage(context)
 					case "settings":
 						controller.settingsPage(context)
 					case "desktop":
@@ -259,7 +259,7 @@ func (controller *Controller) render(context *native.Context) {
 					default:
 						switch controller.tab {
 						case 0:
-							controller.currentPage(context, contentWidth)
+							controller.currentPage(context)
 						case 1:
 							controller.snapshotsPage(context, contentWidth)
 						case 2:

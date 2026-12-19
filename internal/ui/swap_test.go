@@ -116,22 +116,22 @@ func TestHomeCountsCrossFadeOnChange(t *testing.T) {
 		controller := New(actions)
 		tester := native.NewTesterWith(controller.render, 1180, 780, native.TesterOptions{Preferences: native.Preferences{ReduceMotion: reduceMotion}})
 		tester.Frame()
-		rest := darkest(t, tester, textBox(t, tester, "用户 PATH · 3 项"))
+		rest := darkest(t, tester, textBox(t, tester, "3 项"))
 		actions.state.User.Entries = append(actions.state.User.Entries, app.Entry{Index: 4, Text: "C:\\Two"})
 		tester.Frame()
 		if reduceMotion {
-			if early := darkest(t, tester, textBox(t, tester, "用户 PATH · 4 项")); early > rest+5 {
+			if early := darkest(t, tester, textBox(t, tester, "4 项")); early > rest+5 {
 				t.Fatalf("reduce motion must land at once: early=%d rest=%d", early, rest)
 			}
 			continue
 		}
 		tester.Advance(50 * time.Millisecond)
-		early := darkest(t, tester, textBox(t, tester, "用户 PATH · 4 项"))
+		early := darkest(t, tester, textBox(t, tester, "4 项"))
 		if early < rest+15 {
 			t.Fatalf("count should be mid-fade at 50ms: early=%d rest=%d", early, rest)
 		}
 		tester.Advance(400 * time.Millisecond)
-		if settled := darkest(t, tester, textBox(t, tester, "用户 PATH · 4 项")); settled > rest+5 {
+		if settled := darkest(t, tester, textBox(t, tester, "4 项")); settled > rest+5 {
 			t.Fatalf("count should land at full opacity: settled=%d rest=%d", settled, rest)
 		}
 	}

@@ -293,12 +293,6 @@ func compactPanel(context *native.Context, key any) native.Element {
 	return sectionSurface(context, key).MaxHeight(10000)
 }
 
-// listRows 返回带 1px 行间分隔线的连续列表；外层容器与行分别占满宽度。
-// 这样调用方既能把它放进 Grow(1) 的两列布局，也不会把标题挤成竖排。
-func listRows(context *native.Context, key any) native.Element {
-	return native.Column(context.Key(key)).FillWidth().Dividers(1, context.Theme().Border)
-}
-
 // dataTable 把 above（搜索条，可为空）和表头固定在 top（距页面滚动容器顶边的距离）：它们画成
 // 不透明的一块，用负外边距把原生表头盖住，行从它下面穿过；表格放进横向滚动容器，表头跟着它横向移动。
 // 返回的仍是原生表格，保留键盘和选中。

@@ -15,7 +15,7 @@ func TestHomeUsesLiveStateWithoutDemoData(t *testing.T) {
 	actions.state.Snapshots = append(actions.state.Snapshots, app.Snapshot{ID: "damaged", CreatedAt: "2099-01-01", Error: "损坏快照"})
 	controller := New(actions)
 	tester := native.NewTester(controller.render, 1180, 780)
-	for _, expected := range []string{"当前环境", "用户 PATH · 3 项", "系统 PATH · 1 项", "最近快照 · 1", "尚未开启"} {
+	for _, expected := range []string{"备份状态", "可用快照", "用户 PATH", "系统 PATH", "自动备份", "尚未开启", "当前 PATH"} {
 		if !tester.HasText(expected) {
 			t.Fatalf("missing actual state %q", expected)
 		}
@@ -30,17 +30,20 @@ func TestHomeUsesLiveStateWithoutDemoData(t *testing.T) {
 func TestHomeRecentSnapshotOpensActualDetail(t *testing.T) {
 	controller := New(fixture())
 	tester := native.NewTester(controller.render, 1180, 780)
-	if err := tester.Click("打开最近快照 snapshot-1"); err != nil {
+	if err := tester.Click("系统 PATH 1 项"); err != nil {
 		t.Fatal(err)
 	}
-	if controller.snapshotID != "snapshot-1" || controller.tab != 1 || !tester.HasText("恢复快照…") {
-		t.Fatal("overview did not open the actual snapshot detail")
+	if controller.page != "path" || controller.tab != 0 || controller.pathScope != 1 || !tester.HasText("系统 PATH搜索") {
+		t.Fatal("overview did not open the system PATH")
 	}
 	if err := tester.Click("概览"); err != nil {
 		t.Fatal(err)
 	}
-	if controller.page != "home" || controller.snapshotID != "snapshot-1" {
-		t.Fatal("navigation erased the selected snapshot")
+	if err := tester.Click("用户 PATH 3 项"); err != nil {
+		t.Fatal(err)
+	}
+	if controller.page != "path" || controller.pathScope != 0 || !tester.HasText("用户 PATH搜索") {
+		t.Fatal("overview did not open the user PATH")
 	}
 }
 
@@ -48,7 +51,7 @@ func TestHomeBackupSubmitsExistingAction(t *testing.T) {
 	actions := fixture()
 	controller := New(actions)
 	tester := native.NewTester(controller.render, 1180, 780)
-	if err := tester.Click("备份当前环境"); err != nil {
+	if err := tester.Click("立即备份"); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(time.Second)
@@ -70,7 +73,7 @@ func TestHomePreservesPathSearchAndSettingsDraftAcrossNavigation(t *testing.T) {
 	controller.synchronize()
 	controller.draft.ProxyURL = "http://127.0.0.1:7890"
 	tester := native.NewTester(controller.render, 1180, 780)
-	for _, label := range []string{"查看 PATH", "概览", "应用设置", "概览", "管理备份计划", "概览"} {
+	for _, label := range []string{"用户 PATH 3 项", "概览", "应用设置", "概览", "自动备份 尚未开启", "概览"} {
 		if err := tester.Click(label); err != nil {
 			t.Fatalf("navigate %q: %v", label, err)
 		}
@@ -109,7 +112,7 @@ func TestHomeNavigationFitsThemesAndDPI(t *testing.T) {
 				tester := native.NewTester(controller.render, dimensions[0], dimensions[1])
 				tester.SetDark(dark)
 				tester.SetScale(scale)
-				for _, label := range []string{"概览", "PATH 保护", "快照", "自动备份", "活动记录", "应用设置", "备份当前环境", "查看 PATH", "管理备份计划"} {
+				for _, label := range []string{"概览", "PATH 保护", "快照", "自动备份", "活动记录", "应用设置", "立即备份", "用户 PATH 3 项", "自动备份 尚未开启"} {
 					bounds, exists := tester.Find(label)
 					if !exists || bounds.W <= 0 || bounds.H <= 0 || bounds.X < 0 || bounds.Y < 0 || bounds.X+bounds.W > float32(dimensions[0])+0.5 || bounds.Y+bounds.H > float32(dimensions[1])+0.5 {
 						t.Fatalf("size=%v dark=%v scale=%v control=%q bounds=%#v", dimensions, dark, scale, label, bounds)

@@ -11,29 +11,25 @@ import (
 
 const snapshotRowHeight = float32(58)
 
-func (controller *Controller) currentPage(context *native.Context, width float32) {
-	if width < 800 {
-		segmentedControl(context, "current-scope", &controller.narrowScope, "用户 PATH", "系统 PATH")
-		if controller.narrowScope == 0 {
-			controller.pathPane(context, "current-user", "用户 PATH", controller.view.User, &controller.panes[0], &controller.pathLists[0], false)
-		} else {
-			controller.pathPane(context, "current-system", "系统 PATH", controller.view.System, &controller.panes[1], &controller.pathLists[1], false)
-		}
-		return
+// 一次只看一段 PATH：范围切换和搜索条一起固定在胶囊下沿，长路径有整页宽度。
+func (controller *Controller) currentPage(context *native.Context) {
+	scope, pane, list := controller.view.User, &controller.panes[0], &controller.pathLists[0]
+	key, title := "current-user", "用户 PATH"
+	if controller.pathScope == 1 {
+		scope, pane, list = controller.view.System, &controller.panes[1], &controller.pathLists[1]
+		key, title = "current-system", "系统 PATH"
 	}
-	native.SplitPercent(context.Key("current-split"), &controller.split, func() {
-		native.Column(context.Key("left-pane")).FillWidth().Padding(0, 12, 0, 0).Children(func() {
-			controller.pathPane(context, "current-user", "用户 PATH", controller.view.User, &controller.panes[0], &controller.pathLists[0], false)
+	head := func() {
+		native.Row(context).FillWidth().Gap(12).AlignItems(native.Center).Children(func() {
+			segmentedControl(context, "current-scope", &controller.pathScope, "用户 PATH", "系统 PATH")
+			native.Text(context, scopeSummary(scope)).FontSize(detailSize(context)).TextColor(context.Theme().TextMuted).Grow(1).SingleLine()
 		})
-	}, func() {
-		native.Column(context.Key("right-pane")).FillWidth().Padding(0, 0, 0, 12).Children(func() {
-			controller.pathPane(context, "current-system", "系统 PATH", controller.view.System, &controller.panes[1], &controller.pathLists[1], false)
-		})
-	}).SplitReset(50)
+	}
+	controller.pathPane(context, key, title, scope, pane, list, true, head)
 }
 
 // pathPane 是一段 PATH 的搜索、表格和行内操作；compact 时不画范围标题，把「复制完整值」放到行内。
-func (controller *Controller) pathPane(context *native.Context, key, title string, scope app.Scope, pane *pathPane, list *native.ListState, compact bool) {
+func (controller *Controller) pathPane(context *native.Context, key, title string, scope app.Scope, pane *pathPane, list *native.ListState, compact bool, head func()) {
 	theme := context.Theme()
 	top := controller.pinTop()
 	native.Column(context.Key(key)).FillWidth().MinWidth(0).Gap(5).Padding(0, 0).Children(func() {
@@ -61,6 +57,9 @@ func (controller *Controller) pathPane(context *native.Context, key, title strin
 		}
 		// 搜索条和表头一起固定在胶囊下沿；筛选变化时清掉原生列表的选中，再按新结果绑定。
 		search := func() {
+			if head != nil {
+				head()
+			}
 			if searchField(context, "search", &pane.query, "搜索路径，保留原始顺序", title+"搜索").FillWidth().Changed() {
 				pane.selected = -1
 				*list = native.ListState{}
@@ -342,9 +341,9 @@ func (controller *Controller) snapshotDetail(context *native.Context) {
 		segmentedControl(context, "snapshot-detail-tabs", &controller.snapshotTab, "用户 PATH", "系统 PATH", "与当前比较")
 		switch controller.snapshotTab {
 		case 0:
-			controller.pathPane(context, "snapshot-user", "快照用户 PATH", snapshot.User, &controller.snapshotPanes[0], &controller.snapshotLists[0], true)
+			controller.pathPane(context, "snapshot-user", "快照用户 PATH", snapshot.User, &controller.snapshotPanes[0], &controller.snapshotLists[0], true, nil)
 		case 1:
-			controller.pathPane(context, "snapshot-system", "快照系统 PATH", snapshot.System, &controller.snapshotPanes[1], &controller.snapshotLists[1], true)
+			controller.pathPane(context, "snapshot-system", "快照系统 PATH", snapshot.System, &controller.snapshotPanes[1], &controller.snapshotLists[1], true, nil)
 		case 2:
 			native.Text(context, "方向：所选快照 → 当前 PATH（只读比较，不执行恢复）").FontSize(detailSize(context)).TextColor(theme.TextMuted)
 			rows := append(scopeRows(snapshot.User, controller.view.User, "用户"), scopeRows(snapshot.System, controller.view.System, "系统")...)
