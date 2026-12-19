@@ -219,7 +219,7 @@ func updateLabel(state string) string {
 		"verifying": "正在校验", "ready": "更新已就绪", "waiting": "等待安全切换",
 		"failed": "更新失败", "error": "更新失败", "disabled": "更新源未配置", "unconfigured": "更新源或签名公钥未配置",
 		"waiting-safe-switch": "等待安全切换", "applying": "正在切换版本", "pending-startup-confirmation": "等待新版启动确认",
-		"confirmed": "新版启动已确认", "blocked": "新版启动失败，已停止自动尝试",
+		"confirmed": "新版启动已确认", "blocked": "新版启动失败",
 	}
 	if label, ok := labels[state]; ok {
 		return label

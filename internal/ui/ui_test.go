@@ -29,6 +29,7 @@ type testActions struct {
 	restarts      int
 	updateRetries int
 	exitCancels   int
+	dlCancels     int
 }
 
 func (actions *testActions) View() app.View {
@@ -65,6 +66,8 @@ func (actions *testActions) ImportLegacy()                         {}
 func (actions *testActions) MoveSnapshots(string)                  {}
 func (actions *testActions) DisableLegacy(string)                  {}
 func (actions *testActions) UndoLegacy(string)                     {}
+func (actions *testActions) CancelDownload()                       { actions.dlCancels++ }
+func (actions *testActions) OpenUpdateSource()                     {}
 func (actions *testActions) CheckUpdate()                          {}
 func (actions *testActions) DownloadUpdate()                       {}
 func (actions *testActions) RestartUpdate()                        { actions.restarts++ }
@@ -532,6 +535,17 @@ func TestNativeRenderReview(t *testing.T) {
 		{"proxy-light", 1180, 780, false, "settings", 0, 2},
 		{"proxy-narrow", 620, 520, false, "settings", 0, 2},
 		{"updates-light", 1180, 780, false, "updates", 0, 0},
+		{"updates-dark", 1180, 780, true, "updates", 0, 0},
+		{"updates-wide", 2048, 1114, false, "updates", 0, 0},
+		{"updates-narrow", 620, 520, false, "updates", 0, 0},
+		{"updates-download", 620, 520, true, "updates", 0, 0},
+		{"updates-verify", 620, 520, false, "updates", 0, 0},
+		{"updates-error", 620, 520, false, "updates", 0, 0},
+		{"updates-blocked", 620, 520, true, "updates", 0, 0},
+		{"updates-detail", 620, 520, true, "updates", 0, 0},
+		{"updates-notes", 620, 520, false, "updates", 0, 0},
+		{"updates-restart", 620, 520, false, "updates", 0, 0},
+		{"updates-retry", 620, 520, true, "updates", 0, 0},
 		{"snapshots-dark", 1180, 780, true, "path", 1, 0},
 		{"snapshots-light", 1180, 780, false, "path", 1, 0},
 		{"snapshots-scrolled", 1180, 540, false, "path", 1, 0},
@@ -547,6 +561,7 @@ func TestNativeRenderReview(t *testing.T) {
 		{"records-light", 1180, 780, false, "path", 3, 0},
 		{"records-dark", 1180, 780, true, "path", 3, 0},
 		{"records-narrow", 620, 520, false, "path", 3, 0},
+		{"records-detail", 620, 520, false, "path", 3, 0},
 		{"records-scrolled", 980, 560, false, "path", 3, 0},
 		{"records-dark-scrolled", 980, 560, true, "path", 3, 0},
 		{"desktop-light", 1180, 780, false, "desktop", 0, 0},
@@ -565,6 +580,33 @@ func TestNativeRenderReview(t *testing.T) {
 				actions.state.LegacyCount = 3
 				actions.state.LegacyEntries = []app.LegacyEntry{{ID: "startup", Kind: "旧版自启", Description: "登录时启动 ToolNest", Owned: true}}
 			}
+		}
+		if screen.page == "updates" {
+			actions.state.Version = "0.1.0"
+			actions.state.Settings.AutoCheck = true
+			if screen.width == 620 {
+				actions.state.Settings.TextSize = "comfortable"
+			}
+			u := app.Update{State: "available", Current: "0.1.0", Available: "0.2.0", LastCheck: "2026-11-15 08:40", SourceURL: "https://example.invalid/releases"}
+			switch screen.name {
+			case "updates-light":
+				u.State, u.Available = "latest", ""
+			case "updates-wide", "updates-narrow", "updates-restart":
+				u.State, u.PreparedAt = "ready", "2026-11-15 08:42"
+			case "updates-download":
+				u.State, u.NetworkPhase = "downloading", "downloading"
+				u.Progress, u.Downloaded, u.Total, u.BytesPerSecond = 0.6, 18<<20, 30<<20, 2<<20
+			case "updates-verify":
+				u.State, u.NetworkPhase = "verifying", "verifying"
+			case "updates-error":
+				u.State, u.ErrorCode, u.Error = "failed", "proxy", "代理连接或认证失败，请检查地址、账号和密码。"
+			case "updates-notes":
+				u.Notes = "- 重新整理应用设置。\n- 更新进度和操作集中显示。"
+			case "updates-blocked", "updates-detail", "updates-retry":
+				u.State, u.RolledBack, u.Error = "blocked", true, "此版本曾启动失败，已停止自动尝试。确认后才能再次下载重试。"
+				u.Details = "上一次启动未能完成，已恢复原版本。"
+			}
+			actions.state.Update = u
 		}
 		if strings.HasPrefix(screen.name, "schedule-") {
 			actions.state.Settings.ScheduleEnabled = true
@@ -621,6 +663,10 @@ func TestNativeRenderReview(t *testing.T) {
 				{At: "2026-11-12 12:00", Operation: "删除快照", Trigger: "manual", Outcome: "failed", Message: "快照文件被占用"},
 				{At: "2026-11-11 16:08", Operation: "自动备份", Trigger: "automatic", Outcome: "unchanged"},
 			}
+			if screen.name == "records-detail" {
+				actions.state.Settings.TextSize = "comfortable"
+				actions.state.Records[2].Result = longRestoreResult()
+			}
 			if scrolled {
 				actions.state.Settings.TextSize = "comfortable"
 				for i := 0; i < 2; i++ {
@@ -655,6 +701,17 @@ func TestNativeRenderReview(t *testing.T) {
 		// 深色预览从第一帧就以深色启动，避免截到浅深切换时的起始帧。
 		tester := native.NewTesterWith(controller.render, screen.width, screen.height,
 			native.TesterOptions{Dark: screen.dark, Preferences: native.Preferences{TextScale: 1}})
+		trigger := map[string]string{
+			"updates-detail": "更新错误详情", "updates-notes": "版本说明", "updates-restart": "重启更新…",
+			"updates-retry":  "重新尝试此版本…",
+			"records-detail": "查看记录 2026-11-13 18:20 恢复 PATH",
+		}[screen.name]
+		if trigger != "" {
+			if err := tester.Click(trigger); err != nil {
+				t.Fatalf("%s: %v", screen.name, err)
+			}
+			tester.Advance(600 * time.Millisecond)
+		}
 		if scrolled {
 			tester.Scroll(500, 320, 0, 140)
 			tester.Frame()

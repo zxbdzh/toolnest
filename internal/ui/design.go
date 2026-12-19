@@ -196,10 +196,6 @@ func noticePanel(context *native.Context, key string) native.Element {
 		Transition(motionTransition(context))
 }
 
-// divider 是分组行之间的 1px 分隔线，颜色与边框一致。
-func divider(context *native.Context) {
-	native.Row(context).FillWidth().Height(1).Background(context.Theme().Border)
-}
 func iconTile(context *native.Context, icon *native.SVG, size float32) {
 	native.Row(context).Width(size).Height(size).Justify(native.Center).Radius(6).
 		Background(context.Theme().SurfaceHover).Children(func() {

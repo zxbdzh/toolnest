@@ -275,12 +275,12 @@ func (controller *Controller) confirmDialog(context *native.Context, kind string
 	case "undo-legacy":
 		title, body, confirm = "撤销旧版入口停用？", "入口："+controller.legacyID+"\n业务层将再次核对现状，不覆盖之后被其他程序修改的配置。", "确认撤销停用"
 	case "restart":
-		title, body, confirm = "重启以应用更新？", "仅在签名校验及安全切换条件满足后重新启动。关键写入未完成时不重启；选择稍后继续当前版本，下次安全启动再应用。", "重启更新"
+		title, body, confirm = "重启以应用更新？", "ToolNest 会在签名校验通过、数据写入完成后重启。选「稍后更新」可继续使用当前版本，下次安全启动时再更新。", "重启更新"
 		if controller.draft != controller.base {
-			body = "还有未保存的设置。请先保存或取消修改，再重启更新，以免丢失刚刚填写的内容。"
+			body = "还有未保存的设置。请先保存或取消修改，再重启更新。"
 		}
 	case "retry-update":
-		title, body, confirm = "重新尝试此版本？", "这个版本曾启动失败。确认后重新下载并验证，完成前继续使用当前版本；不会立即重启。", "确认重新下载"
+		title, body, confirm = "重新尝试此版本？", "这个版本曾启动失败。确认后会重新下载并校验，不会自动重启。", "确认重新下载"
 	case "desktop-startup":
 		title, body, confirm = "同时开启开机自启？", "桌面切换需要 ToolNest 一直在后台运行。\n\n开启后，登录时会在托盘中自动运行；也可以稍后在设置里调整。", "同时开启自启"
 	}
