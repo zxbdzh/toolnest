@@ -81,31 +81,39 @@ func progressFill(t *testing.T, tester *native.Tester) float32 {
 }
 
 func TestSwapTextCrossFadesAndLands(t *testing.T) {
-	text := "甲"
-	view := func(context *native.Context) {
-		native.Row(context).Padding(20).Children(func() { swapText(context, "status", text) })
+	// 淡换前后字形不同，不能拿“甲”的最深像素当“乙”完全不透明时的基准。
+	reference := func(text string) int {
+		tester := native.NewTesterWith(func(context *native.Context) {
+			native.Row(context).Padding(20).Children(func() { swapText(context, "status", text) })
+		}, 400, 120, native.TesterOptions{Preferences: native.Preferences{ReduceMotion: true}})
+		tester.Frame()
+		return darkest(t, tester, textBox(t, tester, text))
 	}
+	targetRest := reference("乙")
 	for _, reduceMotion := range []bool{false, true} {
+		text := "甲"
+		view := func(context *native.Context) {
+			native.Row(context).Padding(20).Children(func() { swapText(context, "status", text) })
+		}
 		tester := native.NewTesterWith(view, 400, 120, native.TesterOptions{Preferences: native.Preferences{ReduceMotion: reduceMotion}})
 		tester.Frame()
-		rest := darkest(t, tester, textBox(t, tester, text))
 		text = "乙"
 		tester.Frame()
 		if reduceMotion {
-			if early := darkest(t, tester, textBox(t, tester, text)); early > rest+5 {
-				t.Fatalf("reduce motion must land at once: early=%d rest=%d", early, rest)
+			if early := darkest(t, tester, textBox(t, tester, text)); early > targetRest+5 {
+				t.Fatalf("reduce motion must land at once: early=%d target=%d", early, targetRest)
 			}
 			continue
 		}
 		tester.Advance(50 * time.Millisecond)
 		early := darkest(t, tester, textBox(t, tester, text))
 		// 50ms 时既不是瞬间替换（与静止一样实），也不是空白（还没开始淡入）。
-		if early < rest+40 || early > rest+120 {
-			t.Fatalf("text should be mid-fade at 50ms: early=%d rest=%d", early, rest)
+		if early < targetRest+40 || early > targetRest+120 {
+			t.Fatalf("text should be mid-fade at 50ms: early=%d target=%d", early, targetRest)
 		}
 		tester.Advance(400 * time.Millisecond)
-		if settled := darkest(t, tester, textBox(t, tester, text)); settled > rest+5 {
-			t.Fatalf("text should land at full opacity: settled=%d rest=%d", settled, rest)
+		if settled := darkest(t, tester, textBox(t, tester, text)); settled > targetRest+5 {
+			t.Fatalf("text should land at full opacity: settled=%d target=%d", settled, targetRest)
 		}
 	}
 }
