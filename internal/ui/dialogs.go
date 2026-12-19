@@ -107,14 +107,17 @@ func (controller *Controller) infoBubble(context *native.Context, anchor native.
 	open := controller.bubbleOpen && controller.bubbleSite == site
 	panel := native.PopoverBase(context, anchor, &open, func(panel native.Element) {
 		width, height := context.Size()
+		const gap, edge = 6, 8
+		bounds := anchor.Bounds()
+		// MyGo 会翻到空间较大的一侧，但非滚动面板不会自动限高。只让正文滚动，保留操作行。
+		room := max(bounds.Y, height-bounds.Y-bounds.H) - gap - edge
 		bubbleWidth := min(440, width-32)
-		panel.Margin(6, 0, 0, 0)
-		// 触发按钮靠近右边缘时改为右对齐，并按窗口左沿收窄，避免气泡伸出窗口。
-		if bounds := anchor.Bounds(); bounds.X+bubbleWidth > width-8 {
-			bubbleWidth = min(bubbleWidth, bounds.X+bounds.W-8)
-			panel.AttachTo(anchor, native.AnchorTopEnd, native.AnchorBottomEnd)
+		panel.Margin(gap, 0, 0, 0)
+		if bounds.X+bubbleWidth > width-edge {
+			bubbleWidth = min(bubbleWidth, bounds.X+bounds.W-edge)
+			panel.AttachTo(anchor, native.AnchorBottomEnd, native.AnchorTopEnd)
 		}
-		glassSurface(panel.Width(bubbleWidth).MaxHeight(min(420, height-32)).Padding(14, 16).Gap(8), 14).
+		glassSurface(panel.Width(bubbleWidth).MaxHeight(min(420, room)).Padding(14, 16).Gap(8), 14).
 			Shadow(0, 14, 40, -9, native.Hex("#101725").Alpha(0.24)).
 			AttachedOrigin().
 			Transition(bubbleTransition(context))
@@ -130,7 +133,6 @@ func (controller *Controller) infoBubble(context *native.Context, anchor native.
 }
 
 func (controller *Controller) infoContent(context *native.Context) {
-	_, height := context.Size()
 	switch controller.modal {
 	case "operation-result":
 		controller.operationResultDialog(context)
@@ -139,15 +141,15 @@ func (controller *Controller) infoContent(context *native.Context) {
 		if version == "" {
 			version = controller.view.Version
 		}
-		native.Text(context, "版本说明 · "+version).FontSize(sectionSize(context)).FontWeight(600)
+		native.Text(context, "版本说明 · "+version).FontSize(sectionSize(context)).FontWeight(600).Shrink(0)
 		controller.releaseNotes(context)
-		if secondaryButton(context, "关闭说明", controlOptions{key: "close-release-notes"}).Clicked() {
+		if secondaryButton(context, "关闭说明", controlOptions{key: "close-release-notes"}).AlignSelf(native.End).Shrink(0).Clicked() {
 			controller.dismissModal()
 		}
 	case "text":
-		native.Text(context, controller.textTitle).FontSize(sectionSize(context)).Bold()
-		native.TextArea(context, &controller.textDetail).ReadOnly(true).Height(min(240, height-180)).FillWidth().Label("完整内容").Font("Cascadia Mono")
-		native.Row(context).Gap(8).Justify(native.End).Children(func() {
+		native.Text(context, controller.textTitle).FontSize(sectionSize(context)).Bold().Shrink(0)
+		native.TextArea(context, &controller.textDetail).ReadOnly(true).Lines(2, 12).MinHeight(0).MaxHeight(240).FillWidth().Label("完整内容").Font("Cascadia Mono")
+		native.Row(context).Shrink(0).Gap(8).Justify(native.End).Children(func() {
 			if secondaryButton(context, "复制完整内容", controlOptions{key: "copy-text", icon: copyIcon}).Clicked() {
 				controller.actions.Copy(controller.textDetail)
 			}

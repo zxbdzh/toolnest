@@ -138,13 +138,11 @@ func downloadSize(bytes int64) string {
 }
 
 func (controller *Controller) releaseNotes(context *native.Context) {
-	native.Text(context, "本次更新").FontSize(controlTextSize(context)).FontWeight(600)
 	notes := controller.view.Update.Notes
 	if notes == "" {
 		notes = "版本说明暂不可用，可以稍后重新检查。已经完成校验的文件会保留在本机。"
 	}
-	_, height := context.Size()
-	native.Scroll(context.Key("release-notes")).MaxHeight(min(220, max(110, height*0.22))).Children(func() {
+	native.Scroll(context.Key("release-notes")).MaxHeight(220).Children(func() {
 		native.Column(context).FillWidth().Gap(8).Children(func() {
 			for _, line := range strings.Split(notes, "\n") {
 				line = strings.TrimSpace(line)

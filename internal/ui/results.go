@@ -23,17 +23,20 @@ func (controller *Controller) openSnapshot(id string) {
 
 func (controller *Controller) operationResultDialog(context *native.Context) {
 	result := controller.resultShown
-	native.Text(context, result.Title).FontSize(sectionSize(context)).FontWeight(600)
-	native.Text(context, result.Message).FontSize(detailSize(context)).Selectable()
-	for _, scope := range result.Scopes {
-		native.Text(context, scope.Name+"："+scope.Status).FontSize(detailSize(context))
-	}
-	if result.Details != "" {
-		native.Scroll(context).MaxHeight(170).Children(func() {
+	native.Text(context, result.Title).FontSize(sectionSize(context)).FontWeight(600).Shrink(0)
+	// 多项恢复结果会让操作换行。说明、范围和详情共用滚动区，不让最后一段被挤成细缝。
+	native.Scroll(context).Gap(2).Children(func() {
+		if result.Message != "" {
+			native.Text(context, result.Message).FontSize(detailSize(context)).Selectable()
+		}
+		for _, scope := range result.Scopes {
+			native.Text(context, scope.Name+"："+scope.Status).FontSize(detailSize(context))
+		}
+		if result.Details != "" {
 			native.Text(context, result.Details).FontSize(detailSize(context)).Selectable()
-		})
-	}
-	native.Row(context).Gap(8).Wrap().Children(func() {
+		}
+	})
+	native.Row(context).Shrink(0).Gap(8).Wrap().Children(func() {
 		if result.ProtectionID != "" {
 			if secondaryButton(context, "查看保护快照", controlOptions{key: "view-protection"}).Clicked() {
 				controller.dismissModal()
