@@ -145,8 +145,10 @@ func previewRows(changes []app.Change) []changeRow {
 	for _, change := range changes {
 		mark := markChanged
 		if change.Kind == "条目数量" {
-			old, oldOK := trailingCount(change.Before)
-			next, nextOK := trailingCount(change.After)
+			var old, next int
+			var oldOK, nextOK bool
+			change.Before, old, oldOK = previewCount(change.Before)
+			change.After, next, nextOK = previewCount(change.After)
 			switch {
 			case !oldOK || !nextOK || old == next:
 				mark = 0
@@ -161,13 +163,17 @@ func previewRows(changes []app.Change) []changeRow {
 	return rows
 }
 
-func trailingCount(text string) (int, bool) {
+// 路径本身可以包含「 × 」，只有最后一个计数分隔符前没有内容才是空条目。
+func previewCount(text string) (string, int, bool) {
 	index := strings.LastIndex(text, " × ")
 	if index < 0 {
-		return 0, false
+		return text, 0, false
 	}
 	count, err := strconv.Atoi(text[index+len(" × "):])
-	return count, err == nil
+	if index == 0 && err == nil {
+		text = "（空条目）" + text
+	}
+	return text, count, err == nil
 }
 
 func scopeName(scope string) string {

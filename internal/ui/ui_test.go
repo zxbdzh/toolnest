@@ -131,6 +131,21 @@ func TestDiffMarksMissingPositionsNotPlaceholderText(t *testing.T) {
 	}
 }
 
+func TestRestorePreviewNamesEmptyEntriesWithoutChangingPaths(t *testing.T) {
+	changes := []app.Change{
+		{Kind: "条目数量", Before: " × 0", After: " × 1"},
+		{Kind: "条目数量", Before: " × 2 × 1", After: " × 2 × 0"},
+		{Kind: "顺序／原始条目", Before: " × 0", After: "A;;B"},
+	}
+	rows := previewRows(changes)
+	if len(rows) != 3 || rows[0].before != "（空条目） × 0" || rows[0].after != "（空条目） × 1" || rows[0].mark != markAdded {
+		t.Fatalf("空条目的名称或数量丢失：%+v", rows)
+	}
+	if rows[1].before != " × 2 × 1" || rows[1].mark != markRemoved || rows[2].before != " × 0" || changes[0].After != " × 1" {
+		t.Fatalf("不能改写含乘号的真实路径、原值或业务预览：%+v", rows)
+	}
+}
+
 func TestDiffReportsInvisibleRawByteChanges(t *testing.T) {
 	before := app.Scope{Exists: true, Type: "REG_SZ", Text: "A", RawDigest: "before", RawSize: 2}
 	after := before
@@ -397,6 +412,7 @@ func longRestorePreview(controller *Controller) {
 			Scope: "user", Kind: "条目数量", Before: fmt.Sprintf("路径%d × 0", i), After: fmt.Sprintf("路径%d × 1", i),
 		})
 	}
+	controller.preview.Changes[1] = app.Change{Scope: "user", Kind: "条目数量", Before: " × 0", After: " × 1"}
 }
 
 func TestLongRestorePreviewScrollsWithoutCoveringActions(t *testing.T) {
@@ -598,6 +614,7 @@ func TestNativeRenderReview(t *testing.T) {
 		{"updates-retry", 620, 520, true, "updates", 0, 0},
 		{"snapshots-dark", 1180, 780, true, "path", 1, 0},
 		{"snapshots-light", 1180, 780, false, "path", 1, 0},
+		{"snapshots-no-match", 1180, 780, true, "path", 1, 0},
 		{"snapshots-scrolled", 1180, 540, false, "path", 1, 0},
 		{"snapshots-selected", 1180, 780, false, "path", 1, 0},
 		{"snapshots-select", 1180, 780, false, "path", 1, 0},

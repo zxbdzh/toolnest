@@ -231,6 +231,52 @@ func TestSnapshotListKeepsEveryRowAndFillsRemainder(t *testing.T) {
 	}
 }
 
+func TestFilteredOutSnapshotCannotBeRestoredFromDetail(t *testing.T) {
+	actions := fixture()
+	actions.state.Snapshots = append(actions.state.Snapshots, app.Snapshot{ID: "other", CreatedAt: "2026-11-11 09:00"})
+	controller := New(actions)
+	controller.page, controller.tab = "path", 1
+	tester := native.NewTester(controller.render, 1180, 780)
+	controller.snapshotQuery = "other"
+	tester.Frame()
+	if !tester.HasText("查看快照 other") || tester.HasText("恢复快照…") {
+		t.Fatal("搜索不能继续提供已被筛掉的快照的恢复按钮")
+	}
+	if err := tester.Click("查看快照 other"); err != nil {
+		t.Fatal(err)
+	}
+	if !tester.HasText("恢复快照…") || controller.snapshotID != "other" {
+		t.Fatal("选中匹配行后应恢复详情入口")
+	}
+}
+
+func TestSnapshotSearchAfterRemovalDistinguishesEmptyLibrary(t *testing.T) {
+	actions := fixture()
+	controller := New(actions)
+	controller.page, controller.tab, controller.snapshotQuery = "path", 1, "snapshot-1"
+	tester := native.NewTester(controller.render, 1180, 780)
+	actions.state.Snapshots = []app.Snapshot{{ID: "snapshot-2", CreatedAt: "2026-11-15 09:00"}}
+	tester.Frame()
+	if !tester.HasText("暂无匹配快照") || !tester.HasText("清空搜索") || tester.HasText("创建还原点") || tester.HasText("恢复快照…") {
+		t.Fatal("删除唯一匹配项后应引导清空搜索，而不是提示备份或恢复")
+	}
+	controller.snapshotQuery = ""
+	tester.Frame()
+	if !tester.HasText("查看快照 snapshot-2") {
+		t.Fatal("清空搜索后应能找到其余快照")
+	}
+	actions.state.Snapshots = nil
+	tester.Frame()
+	if !tester.HasText("创建还原点") || tester.HasText("暂无匹配快照") {
+		t.Fatal("没有任何快照时才应引导备份")
+	}
+	actions.state.Problems = []app.Problem{{Code: "snapshot-directory-missing", Action: "data", Title: "找不到快照目录"}}
+	tester.Frame()
+	if tester.HasText("创建还原点") || !tester.HasText("找不到快照目录") {
+		t.Fatal("目录读取失败不能提示创建备份")
+	}
+}
+
 func TestSnapshotHasExplicitAccessibleDetailAction(t *testing.T) {
 	for _, width := range []int{620, 1180} {
 		controller := New(fixture())

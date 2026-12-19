@@ -122,10 +122,11 @@ func (controller *Controller) snapshotsPage(context *native.Context, width float
 		}
 	}
 	filtered := controller.filteredSnapshots()
-	list := func() { controller.snapshotRows(context, width, filtered) }
-	detail := func() { controller.snapshotDetail(context) }
+	snapshot, visible := controller.currentSnapshot(filtered)
+	list := func() { controller.snapshotRows(context, filtered) }
+	detail := func() { controller.snapshotDetail(context, snapshot) }
 	if width < 900 {
-		if controller.snapshotDetailOpen {
+		if controller.snapshotDetailOpen && visible {
 			native.Column(context.Key("snapshot-detail-narrow")).FillWidth().Gap(8).Children(func() {
 				if secondaryButton(context, "返回快照列表", controlOptions{key: "snapshot-back"}).Clicked() {
 					controller.snapshotDetailOpen = false
@@ -140,7 +141,9 @@ func (controller *Controller) snapshotsPage(context *native.Context, width float
 	native.SplitPercent(context.Key("snapshot-split"), &controller.snapshotSplit, func() {
 		native.Column(context).FillWidth().Padding(0, 10, 0, 0).Children(list)
 	}, func() {
-		native.Column(context).FillWidth().Padding(0, 0, 0, 8).Children(detail)
+		if len(filtered) > 0 {
+			native.Column(context).FillWidth().Padding(0, 0, 0, 8).Children(detail)
+		}
 	}).SplitReset(36)
 }
 
@@ -194,7 +197,7 @@ func (controller *Controller) selectedSnapshots() []string {
 	return ids
 }
 
-func (controller *Controller) snapshotRows(context *native.Context, width float32, snapshots []app.Snapshot) {
+func (controller *Controller) snapshotRows(context *native.Context, snapshots []app.Snapshot) {
 	theme := context.Theme()
 	native.Column(context.Key("snapshot-list")).FillWidth().Gap(8).Children(func() {
 		// 搜索框固定在胶囊下沿，下面一行是数量和「选择多份」。
@@ -202,9 +205,22 @@ func (controller *Controller) snapshotRows(context *native.Context, width float3
 			Sticky().Top(controller.pinTop()).Background(contentColor(theme)).Children(func() {
 			searchField(context, "snapshot-search", &controller.snapshotQuery, "搜索时间、来源或摘要", "搜索快照").Grow(1)
 		})
-		controller.snapshotToolbar(context, snapshots)
+		// 无匹配时仍允许退出多选，但不能把筛选结果当成整个快照库。
+		if len(snapshots) > 0 || controller.multiSelect {
+			controller.snapshotToolbar(context, snapshots)
+		}
 		if len(snapshots) == 0 {
-			emptyState(context, "暂无匹配快照", "使用顶栏「立即备份」创建还原点。")
+			// 数据问题已有顶部处理入口；目录读取失败不等于用户还没备份。
+			for _, problem := range controller.view.Problems {
+				if problem.Action == "data" {
+					return
+				}
+			}
+			if total := len(controller.view.Snapshots); total > 0 {
+				emptyState(context, "暂无匹配快照", fmt.Sprintf("清空搜索可查看全部 %d 份快照。", total))
+			} else {
+				emptyState(context, "还没有快照", "点击顶栏的备份按钮创建还原点。")
+			}
 			return
 		}
 		controller.snapshotList.Selected = &controller.snapshotSelected
@@ -311,8 +327,9 @@ func (controller *Controller) showSnapshot(row int, id string) {
 	controller.snapshotLists = [2]native.ListState{}
 }
 
-func (controller *Controller) currentSnapshot() (app.Snapshot, bool) {
-	for _, snapshot := range controller.view.Snapshots {
+// 恢复入口只对应筛选后仍可见的快照，不能沿用列表外的旧目标。
+func (controller *Controller) currentSnapshot(snapshots []app.Snapshot) (app.Snapshot, bool) {
+	for _, snapshot := range snapshots {
 		if snapshot.ID == controller.snapshotID {
 			return snapshot, true
 		}
@@ -320,11 +337,10 @@ func (controller *Controller) currentSnapshot() (app.Snapshot, bool) {
 	return app.Snapshot{}, false
 }
 
-func (controller *Controller) snapshotDetail(context *native.Context) {
+func (controller *Controller) snapshotDetail(context *native.Context, snapshot app.Snapshot) {
 	theme := context.Theme()
 	native.Column(context.Key("snapshot-detail")).FillWidth().Gap(10).Children(func() {
-		snapshot, exists := controller.currentSnapshot()
-		if !exists {
+		if snapshot.ID == "" {
 			emptyState(context, "选择一份快照", "查看原值、比较差异，确认后再恢复 PATH。")
 			return
 		}
@@ -358,19 +374,15 @@ func (controller *Controller) snapshotDetail(context *native.Context) {
 			rows := append(scopeRows(snapshot.User, controller.view.User, "用户"), scopeRows(snapshot.System, controller.view.System, "系统")...)
 			controller.changesView(context, "changes", rows, "快照值", "当前值", 236, true)
 		}
-		controller.snapshotRecord(context)
+		controller.snapshotRecord(context, snapshot.ID)
 	})
 }
 
 // 详情页底部用所选快照对应的真实记录承接空间；没有记录时也不编造内容。
-func (controller *Controller) snapshotRecord(context *native.Context) {
-	snapshot, exists := controller.currentSnapshot()
-	if !exists {
-		return
-	}
+func (controller *Controller) snapshotRecord(context *native.Context, id string) {
 	var record *app.Record
 	for index := range controller.view.Records {
-		if controller.view.Records[index].SnapshotID == snapshot.ID {
+		if controller.view.Records[index].SnapshotID == id {
 			record = &controller.view.Records[index]
 			break
 		}
