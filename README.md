@@ -1,10 +1,10 @@
 # ToolNest
 
-Windows 桌面工具箱，提供 PATH 查看、快照备份、差异比较与安全恢复。使用 Go 和 [MyGo](https://github.com/egoist/mygo) 原生 UI，采用悬浮侧栏、雾蓝银白配色与应用内磨砂。
+Windows 桌面工具箱，提供 PATH 查看、快照备份、差异比较、安全恢复和滚轮切换虚拟桌面。使用 Go 和 [MyGo](https://github.com/egoist/mygo) 原生 UI，支持浅色与深色主题。
 
 ## 下载与安装
 
-从 [GitHub Releases](https://github.com/zxbdzh/toolnest/releases/latest) 下载 `ToolNest-Setup-0.0.5-windows-amd64.exe`，支持 Windows 11 x64。
+从 [GitHub Releases](https://github.com/zxbdzh/toolnest/releases/latest) 下载 `ToolNest-Setup-0.0.7-windows-amd64.exe`，支持 Windows 11 x64。
 
 安装前正常退出旧版 ToolNest，包括托盘；覆盖安装保留原配置、快照、自动备份计划和执行记录，无需先卸载。安装完成后，从桌面或开始菜单打开 ToolNest。安装器不修改 PATH，不自动启用自启或备份计划，也不会自动打开软件；卸载保留快照、设置和执行记录。
 
@@ -27,7 +27,8 @@ Windows 桌面工具箱，提供 PATH 查看、快照备份、差异比较与安
 - 在「应用设置」调整外观、启动、代理和存储；在「关于与更新」检查版本和设置自动更新。
 - 隐藏后保持后台状态，托盘短暂不可用不会主动弹窗；手动再次启动仍可唤回。
 - 软件自绘顶栏，保留拖动、最大化、边缘缩放与关闭确认。
-- 内置 MiSans，提供三档字号；应用内磨砂不依赖 Windows 透明效果开关。
+- 内置 MiSans，提供三档字号；减少透明度时，磨砂区域改用实色背景。
+- 「桌面切换」默认关闭。启用后，在屏幕顶部 8 像素内向上滚动切到上一个虚拟桌面，向下滚动切到下一个。顶部提示线可以单独关闭。
 
 查看、搜索、复制和备份不会修改 PATH。**恢复会在预览确认后修改所选范围**；系统范围按需请求管理员授权。
 
@@ -57,9 +58,11 @@ pwsh -File .\scripts\build.ps1 -Task format -Go '<Go 1.27.4 的 go.exe>'
 - [框架与产品方向决定](docs/adr/0001-mygo-toolbox.md)。
 - [应用内计划与运行状态决定](docs/adr/0002-in-app-scheduling.md)。
 - [液态玻璃材质与 Apple 式动效重构决定](docs/adr/0004-liquid-glass-apple-motion.md)。
+- [滚轮切换虚拟桌面](docs/adr/0005-desktop-switch-tool.md)与[顶部提示](docs/adr/0006-trigger-zone-band.md)。
+- [系统设置式界面与清晰蓝配色](docs/adr/0007-system-settings-interface.md)。
 - [Magpie 与 MyGo 的安装更新调研](docs/research/installation-and-updates.md)。
 - [安装与发布](packaging/README.md)：测试签名、Authenticode、发布门禁与数据保留。
-- [发布说明](docs/releases/0.0.5.md)。
+- [发布说明](docs/releases/0.0.7.md)。
 - [问题反馈](https://github.com/zxbdzh/toolnest/issues)。
 - [第三方许可](THIRD_PARTY_NOTICES.md)。
 
