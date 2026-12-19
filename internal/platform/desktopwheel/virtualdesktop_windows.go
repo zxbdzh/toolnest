@@ -53,7 +53,7 @@ func (band *band) initDesktops() {
 
 func (band *band) releaseDesktops() {
 	if band.desktops != nil {
-		comCall(band.desktops, comRelease)
+		release(band.desktops)
 		band.desktops = nil
 	}
 	if band.comReady {
@@ -82,9 +82,15 @@ func (band *band) followDesktop() {
 }
 
 // moveWindowToDesktop 把窗口移到指定虚拟桌面，返回 HRESULT。
-// 窗口句柄是整数，夹在指针参数前面，不能走 comCall 的指针参数，只能就地转换后直接调用。
+// 指针参数只在调用表达式里转成 uintptr：转早了的话，中途一次垃圾回收移动栈，地址就失效。
 func moveWindowToDesktop(manager unsafe.Pointer, window uintptr, desktop *windows.GUID) uintptr {
 	methods := (*[64]uintptr)(*(*unsafe.Pointer)(manager))
 	result, _, _ := syscall.SyscallN(methods[desktopManagerMoveWindowToDesktop], uintptr(manager), window, uintptr(unsafe.Pointer(desktop)))
 	return result
+}
+
+// release 释放 COM 对象的引用（IUnknown::Release 是虚表第 3 个方法）。
+func release(object unsafe.Pointer) {
+	methods := (*[64]uintptr)(*(*unsafe.Pointer)(object))
+	syscall.SyscallN(methods[2], uintptr(object))
 }

@@ -19,21 +19,7 @@ const (
 	bandFadeOut = 200 * time.Millisecond
 	// guidSize 是注册表里每个虚拟桌面标识的字节数。
 	guidSize = 16
-	// 脉冲：光带亮度每个周期快速亮起再慢慢暗下去；bandPulseDim 是最暗时保留的亮度比例。
-	bandPulsePeriod = 2 * time.Second
-	bandPulseRise   = 400 * time.Millisecond
-	bandPulseDim    = 0.45
 )
-
-// BandPulse 返回光带此刻的亮度系数（0 最暗，1 最亮）：每个周期快速亮起，再慢慢暗下去。
-func BandPulse(elapsed time.Duration) float64 {
-	phase := float64(elapsed%bandPulsePeriod) / float64(bandPulsePeriod)
-	rise := float64(bandPulseRise) / float64(bandPulsePeriod)
-	if phase < rise {
-		return phase / rise
-	}
-	return 1 - (phase-rise)/(1-rise)
-}
 
 // BandState 是一次轮询得到的光带输入。
 type BandState struct {

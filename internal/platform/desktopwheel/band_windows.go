@@ -21,7 +21,7 @@ const (
 	// bandTimer 是光带窗口的定时器编号，wmTimer 是它的消息。
 	bandTimer = 1
 	wmTimer   = 0x0113
-	// bandColor 是 Direct2D 不可用时的备用线色 #718da8（COLORREF，0x00BBGGRR）；bandOpacity 约 70%。
+	// bandColor 是线的颜色 #718da8（COLORREF，0x00BBGGRR）；bandOpacity 约 70%。
 	bandColor   = 0x00A88D71
 	bandOpacity = 0.7
 
@@ -79,7 +79,7 @@ type windowClass struct {
 	IconSm     uintptr
 }
 
-// band 是光标所在屏幕顶部的提示线：轮询光标，判定后在分层窗口里用 Direct2D 画一条带流光的线。
+// band 是光标所在屏幕顶部的提示线：轮询光标，判定后在分层窗口里显示一条雾蓝色的线。
 type band struct {
 	hint     atomic.Bool
 	activeAt atomic.Int64  // 最近一次进入、移动或滚动的时刻（Unix 纳秒）
@@ -87,23 +87,20 @@ type band struct {
 	stopped  chan struct{}
 
 	// 以下只在轮询线程里读写。
-	window      uintptr
-	thread      uint32
-	want        bool
-	from        float64
-	changedAt   time.Time
-	last        point
-	wasInZone   bool
-	foreground  uintptr
-	elevated    bool
-	monitor     rect
-	target      unsafe.Pointer
-	targetWidth int
-	startedAt   time.Time
-	polls       int
-	desktops    unsafe.Pointer
-	desktop     windows.GUID
-	comReady    bool
+	window     uintptr
+	thread     uint32
+	want       bool
+	from       float64
+	changedAt  time.Time
+	last       point
+	wasInZone  bool
+	foreground uintptr
+	elevated   bool
+	monitor    rect
+	polls      int
+	desktops   unsafe.Pointer
+	desktop    windows.GUID
+	comReady   bool
 }
 
 // run 在独立线程上建窗口并跑消息循环：窗口线程必须自己处理消息，背景色才会画出来；
@@ -123,9 +120,6 @@ func (band *band) run() {
 	activeBand.Store(band)
 	defer func() {
 		activeBand.Store(nil)
-		if band.target != nil {
-			comCall(band.target, comRelease)
-		}
 		band.releaseDesktops()
 		destroyWindow.Call(band.window)
 	}()
@@ -190,16 +184,15 @@ func (band *band) apply(want bool, monitor rect, now time.Time) time.Duration {
 		band.monitor = monitor
 		setWindowPos.Call(band.window, ^uintptr(0), uintptr(int(monitor.Left)), uintptr(int(monitor.Top)), uintptr(monitor.Right-monitor.Left), bandHeight, swpNoActivate)
 	}
+	setLayeredWindowAttrs.Call(band.window, 0, uintptr(alpha*bandOpacity*255), lwaAlpha)
 	if visible == 0 {
 		showWindow.Call(band.window, swShowNoActivate)
-		band.startedAt = now
 	}
-	// 脉冲：整条线原地明暗起伏，窗口整体不透明度跟着变。
-	pulse := bandPulseDim + (1-bandPulseDim)*BandPulse(now.Sub(band.startedAt))
-	setLayeredWindowAttrs.Call(band.window, 0, uintptr(alpha*bandOpacity*pulse*255), lwaAlpha)
-	band.draw(int(band.monitor.Right - band.monitor.Left))
-	// 显示期间按帧间隔轮询，脉冲才连续；淡入淡出也在这个间隔里完成。
-	return bandFadeStep
+	// 淡入淡出期间加密轮询，稳定后回到普通间隔。
+	if alpha < 1 {
+		return bandFadeStep
+	}
+	return bandPoll
 }
 
 // blocked 判断此刻滚轮不会触发：前台窗口属于管理员进程，那里收不到低级鼠标钩子。全屏窗口不拦。
@@ -214,8 +207,7 @@ func (band *band) blocked() bool {
 	return band.elevated
 }
 
-// bandWindow 创建一个透明、置顶、鼠标穿透、不抢焦点的弹出窗口；内容由 Direct2D 每帧绘制，
-// Direct2D 不可用时退回类背景色。
+// bandWindow 创建一个透明、置顶、鼠标穿透、不抢焦点的弹出窗口；内容由窗口类背景色画出。
 func bandWindow() uintptr {
 	name, _ := windows.UTF16PtrFromString("ToolNestDesktopBand")
 	bandClass.Do(func() {
