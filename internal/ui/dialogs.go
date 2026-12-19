@@ -51,11 +51,11 @@ func (controller *Controller) loadPreview() {
 
 func (controller *Controller) dismissModal() {
 	controller.previewGeneration++
-	controller.modal, controller.modalOpen, controller.previewReady = "", false, false
+	controller.modal, controller.modalOpen, controller.bubbleOpen, controller.previewReady = "", false, false, false
 }
 
 func (controller *Controller) dialogs(context *native.Context) {
-	if controller.modal == "" {
+	if controller.modal == "" || infoModal(controller.modal) {
 		return
 	}
 	width, height := context.Size()
@@ -70,31 +70,8 @@ func (controller *Controller) dialogs(context *native.Context) {
 			controller.restoreDialog(context, min(420, height-270))
 		case "onboarding":
 			controller.onboardingDialog(context)
-		case "operation-result":
-			controller.operationResultDialog(context)
 		case "close":
 			controller.closeDialog(context)
-		case "release-notes":
-			version := controller.view.Update.Available
-			if version == "" {
-				version = controller.view.Version
-			}
-			native.Text(context, "版本说明 · "+version).FontSize(sectionSize(context)).FontWeight(600)
-			controller.releaseNotes(context)
-			if secondaryButton(context, "关闭说明", controlOptions{key: "close-release-notes"}).Clicked() {
-				controller.dismissModal()
-			}
-		case "text":
-			native.Text(context, controller.textTitle).FontSize(sectionSize(context)).Bold()
-			native.TextArea(context, &controller.textDetail).ReadOnly(true).Height(min(430, height-180)).FillWidth().Label("完整内容").Font("Cascadia Mono")
-			native.Row(context).Gap(8).Justify(native.End).Children(func() {
-				if secondaryButton(context, "复制完整内容", controlOptions{key: "copy-text", icon: copyIcon}).Clicked() {
-					controller.actions.Copy(controller.textDetail)
-				}
-				if primaryButton(context, "关闭详情", controlOptions{key: "close-text"}).Clicked() {
-					controller.dismissModal()
-				}
-			})
 		default:
 			controller.confirmDialog(context, kind)
 		}
@@ -111,6 +88,75 @@ func (controller *Controller) dialogs(context *native.Context) {
 	}
 }
 
+// infoModal 报告这个种类是否属于从触发按钮长出的信息气泡：错误详情、原值、结果详情、版本说明。
+func infoModal(kind string) bool {
+	return kind == "text" || kind == "operation-result" || kind == "release-notes"
+}
+
+// infoBubble 在触发按钮旁长出信息气泡。同一时刻只有一个，site 区分是哪个触发点打开的；
+// trigger 为真表示本次点击（或回车）要切换它，action 准备气泡内容。
+func (controller *Controller) infoBubble(context *native.Context, anchor native.Element, site string, trigger bool, action func()) {
+	if trigger {
+		if controller.bubbleOpen && controller.bubbleSite == site {
+			controller.dismissModal()
+		} else {
+			controller.bubbleSite = site
+			action()
+		}
+	}
+	open := controller.bubbleOpen && controller.bubbleSite == site
+	panel := native.PopoverBase(context, anchor, &open, func(panel native.Element) {
+		width, height := context.Size()
+		bubbleWidth := min(440, width-32)
+		panel.Margin(6, 0, 0, 0)
+		// 触发按钮靠近右边缘时改为右对齐，并按窗口左沿收窄，避免气泡伸出窗口。
+		if bounds := anchor.Bounds(); bounds.X+bubbleWidth > width-8 {
+			bubbleWidth = min(bubbleWidth, bounds.X+bounds.W-8)
+			panel.AttachTo(anchor, native.AnchorTopEnd, native.AnchorBottomEnd)
+		}
+		glassSurface(panel.Width(bubbleWidth).MaxHeight(min(420, height-32)).Padding(14, 16).Gap(8), 14).
+			Shadow(0, 14, 40, -9, native.Hex("#101725").Alpha(0.24)).
+			AttachedOrigin().
+			Transition(bubbleTransition(context))
+		controller.infoContent(context)
+	})
+	if panel.Dismissed() && controller.bubbleSite == site {
+		// 点击外部或 Esc 收起；同一帧若已切到确认弹窗，只收气泡。
+		controller.bubbleOpen = false
+		if infoModal(controller.modal) {
+			controller.dismissModal()
+		}
+	}
+}
+
+func (controller *Controller) infoContent(context *native.Context) {
+	_, height := context.Size()
+	switch controller.modal {
+	case "operation-result":
+		controller.operationResultDialog(context)
+	case "release-notes":
+		version := controller.view.Update.Available
+		if version == "" {
+			version = controller.view.Version
+		}
+		native.Text(context, "版本说明 · "+version).FontSize(sectionSize(context)).FontWeight(600)
+		controller.releaseNotes(context)
+		if secondaryButton(context, "关闭说明", controlOptions{key: "close-release-notes"}).Clicked() {
+			controller.dismissModal()
+		}
+	case "text":
+		native.Text(context, controller.textTitle).FontSize(sectionSize(context)).Bold()
+		native.TextArea(context, &controller.textDetail).ReadOnly(true).Height(min(240, height-180)).FillWidth().Label("完整内容").Font("Cascadia Mono")
+		native.Row(context).Gap(8).Justify(native.End).Children(func() {
+			if secondaryButton(context, "复制完整内容", controlOptions{key: "copy-text", icon: copyIcon}).Clicked() {
+				controller.actions.Copy(controller.textDetail)
+			}
+			if primaryButton(context, "关闭详情", controlOptions{key: "close-text"}).Clicked() {
+				controller.dismissModal()
+			}
+		})
+	}
+}
 func (controller *Controller) restoreDialog(context *native.Context, tableHeight float32) {
 	native.Text(context, "恢复 PATH 快照").FontSize(sectionSize(context)).Bold()
 	native.Text(context, "方向：当前 PATH → 所选快照。默认仅恢复发起用户；系统范围需单独授权。").FontSize(detailSize(context)).TextColor(context.Theme().TextMuted)

@@ -129,6 +129,20 @@ func motionTransition(context *native.Context) native.ElementTransition {
 	}
 }
 
+// bubbleTransition：气泡从触发按钮一侧长出，缩放原点跟着锚点；离场更快收回。
+func bubbleTransition(context *native.Context) native.ElementTransition {
+	if context.Preferences().ReduceMotion {
+		return native.ElementTransition{Duration: -1, Colors: true}
+	}
+	return native.ElementTransition{
+		Animation:    &native.Animation{Spring: native.SpringOptions{Duration: 280 * time.Millisecond, Bounce: 0.18}},
+		ExitDuration: 140 * time.Millisecond,
+		Colors:       true,
+		Enter:        &native.Motion{Opacity: 0, Scale: 0.86},
+		Exit:         &native.Motion{Opacity: 0, Scale: 0.94},
+	}
+}
+
 // selectionStretch 按移动速度把选中底沿运动方向拉长：移动越快越长，静止和到位后回到原尺寸。
 func selectionStretch(speed float32) float32 {
 	return min(max(speed, -speed)*0.02, 16)

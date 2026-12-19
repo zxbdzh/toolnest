@@ -48,6 +48,8 @@ type Controller struct {
 	modal              string
 	modalOpen          bool
 	modalError         string
+	bubbleOpen         bool   // 信息气泡是否打开
+	bubbleSite         string // 打开气泡的触发点
 	preview            app.Preview
 	previewReady       bool
 	previewGeneration  uint64
@@ -416,32 +418,35 @@ func (controller *Controller) footer(context *native.Context) {
 			native.Spacer(context)
 		}
 		if hiddenError {
-			if quietButton(context, "错误详情", controlOptions{icon: shieldIcon, textColor: context.Theme().Warning}).Clicked() {
+			detail := quietButton(context, "错误详情", controlOptions{icon: shieldIcon, textColor: context.Theme().Warning})
+			controller.infoBubble(context, detail, "footer-error", detail.Clicked(), func() {
 				if len(controller.view.Problems) > 0 {
 					problem := controller.view.Problems[0]
 					err = problem.Title + "\n" + problem.Message + "\n" + problem.Details
 				}
 				controller.showText("错误详情", err)
-			}
+			})
 		}
 		if result {
-			if quietButton(context, "结果详情", controlOptions{icon: eyeIcon}).Clicked() {
+			resultDetail := quietButton(context, "结果详情", controlOptions{icon: eyeIcon})
+			controller.infoBubble(context, resultDetail, "footer-result", resultDetail.Clicked(), func() {
 				controller.resultShown = controller.view.Result
 				controller.openModal("operation-result")
-			}
+			})
 			if resultSnapshot := controller.view.Result; resultSnapshot.SnapshotID != "" && resultSnapshot.Outcome == "success" {
 				label := "查看本次快照"
 				if resultSnapshot.Operation == "恢复 PATH" {
 					label = "查看恢复结果"
 				}
-				if quietButton(context, label, controlOptions{key: "footer-result-snapshot", icon: archiveIcon}).Clicked() {
-					if resultSnapshot.Operation == "恢复 PATH" {
-						controller.resultShown = resultSnapshot
-						controller.openModal("operation-result")
-					} else {
-						controller.openSnapshot(resultSnapshot.SnapshotID)
-					}
+				snapshotButton := quietButton(context, label, controlOptions{key: "footer-result-snapshot", icon: archiveIcon})
+				clicked := snapshotButton.Clicked()
+				if clicked && resultSnapshot.Operation != "恢复 PATH" {
+					controller.openSnapshot(resultSnapshot.SnapshotID)
 				}
+				controller.infoBubble(context, snapshotButton, "footer-result-snapshot", clicked && resultSnapshot.Operation == "恢复 PATH", func() {
+					controller.resultShown = resultSnapshot
+					controller.openModal("operation-result")
+				})
 			}
 		}
 		if update {
@@ -482,9 +487,10 @@ func (controller *Controller) statusbar(context *native.Context) {
 						controller.launch("重新读取", controller.actions.Refresh)
 					}
 				}
-				if secondaryButton(context, "查看原因", controlOptions{key: "problem-detail", icon: eyeIcon, height: 34}).Clicked() {
+				reason := secondaryButton(context, "查看原因", controlOptions{key: "problem-detail", icon: eyeIcon, height: 34})
+				controller.infoBubble(context, reason, "problem-detail", reason.Clicked(), func() {
 					controller.showText(problem.Title, problem.Message+"\n\n"+problem.Details)
-				}
+				})
 			})
 		})
 		return
@@ -497,15 +503,22 @@ func (controller *Controller) statusbar(context *native.Context) {
 		noticePanel(context, "error").Row().Gap(8).Children(func() {
 			native.Text(context, "!").FontWeight(600).TextColor(context.Theme().Warning).Width(12)
 			native.Text(context, errorSummary(err)).Role(native.RoleAlert).FontSize(detailSize(context)).TextColor(context.Theme().TextMuted).SingleLine().Grow(1).MinWidth(0)
-			if secondaryButton(context, "错误详情", controlOptions{key: "error-detail", icon: eyeIcon, height: 32}).Clicked() {
+			detail := secondaryButton(context, "错误详情", controlOptions{key: "error-detail", icon: eyeIcon, height: 32})
+			controller.infoBubble(context, detail, "error-detail", detail.Clicked(), func() {
 				controller.showText("错误详情", err)
-			}
+			})
 		})
 	}
 }
 
 func (controller *Controller) openModal(kind string) {
-	controller.modal, controller.modalOpen, controller.modalError = kind, true, ""
+	controller.modal, controller.modalError = kind, ""
+	if infoModal(kind) {
+		// 信息类走触发按钮旁的气泡，不占居中弹窗。
+		controller.bubbleOpen = true
+		return
+	}
+	controller.modalOpen, controller.bubbleOpen = true, false
 }
 
 func (controller *Controller) showText(title, text string) {

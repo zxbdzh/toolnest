@@ -69,6 +69,7 @@ func (controller *Controller) pathPane(context *native.Context, key, title strin
 		}
 		bind()
 		columns := []native.TableColumn{{Title: "序号", Width: 58, Fixed: true}, {Title: "路径 · 只读", Width: 680}}
+		var table native.Element
 		if len(entries) == 0 {
 			heading, reason := "没有匹配的路径", "清空搜索，查看保留原序号的全部路径。"
 			if !scope.Exists {
@@ -80,22 +81,22 @@ func (controller *Controller) pathPane(context *native.Context, key, title strin
 			emptyState(context, heading, reason)
 		} else {
 			// 沿用原生 Table 的键盘、选中和横向滚动，不以手绘行替代可访问控件。
-			if dataTable(context, "entries", list, columns, len(entries), top, tableRowHeight-10, search, func(row, column int) {
+			table = dataTable(context, "entries", list, columns, len(entries), top, tableRowHeight-10, search, func(row, column int) {
 				if column == 0 {
 					tableCellText(context, fmt.Sprintf("%02d", entries[row].Index), true, true)
 					return
 				}
 				tableCellText(context, entryText(entries[row]), true, false)
-			}).Submitted() && pane.selected >= 0 && pane.selected < len(entries) {
-				controller.showText(title+" · 完整路径", entries[pane.selected].Text)
-			}
+			})
 		}
 		native.Row(context).Gap(8).Children(func() {
 			native.Textf(context, "%d / %d 项", len(entries), len(scope.Entries)).FontSize(detailSize(context)).TextColor(context.Theme().TextMuted).Grow(1)
 			valid := pane.selected >= 0 && pane.selected < len(entries)
-			if secondaryButton(context, "查看原值", controlOptions{key: "view-" + key, label: title + "查看选中原值", icon: eyeIcon, disabled: !valid, height: 34}).Clicked() {
+			view := secondaryButton(context, "查看原值", controlOptions{key: "view-" + key, label: title + "查看选中原值", icon: eyeIcon, disabled: !valid, height: 34})
+			// 回车提交表格与点击按钮打开同一个气泡。
+			controller.infoBubble(context, view, "view-"+key, view.Clicked() || table.Submitted() && valid, func() {
 				controller.showText(title+" · 完整路径", entries[pane.selected].Text)
-			}
+			})
 			if secondaryButton(context, "复制选中", controlOptions{key: "copy-" + key, label: title + "复制选中", icon: copyIcon, disabled: !valid, height: 34}).Clicked() {
 				controller.actions.Copy(entries[pane.selected].Text)
 			}
@@ -427,13 +428,14 @@ func (controller *Controller) records(context *native.Context) {
 			tableCellText(context, values[column], false, false)
 			return
 		}
-		if iconButton(context, eyeIcon, controlOptions{key: "record-" + record.At, label: "查看记录 " + record.At + " " + record.Operation, height: 30}).Clicked() {
+		detail := iconButton(context, eyeIcon, controlOptions{key: "record-" + record.At, label: "查看记录 " + record.At + " " + record.Operation, height: 30})
+		controller.infoBubble(context, detail, "record-"+record.At, detail.Clicked(), func() {
 			if result, ok := resultFromRecord(record); ok {
 				controller.resultShown = result
 				controller.openModal("operation-result")
 			} else {
 				controller.showText("执行记录", fmt.Sprintf("开始：%s\n结束：%s\n操作：%s\n触发：%s\n结果：%s\n快照：%s\n\n%s", record.At, record.FinishedAt, record.Operation, record.Trigger, record.Outcome, record.SnapshotID, record.Message))
 			}
-		}
+		})
 	})
 }

@@ -438,9 +438,10 @@ func (controller *Controller) updateSettings(context *native.Context) {
 			}
 		}
 		if update.Available != "" || update.State == "confirmed" {
-			if secondaryButton(context, "版本说明", controlOptions{key: "release-notes"}).Clicked() {
+			notes := secondaryButton(context, "版本说明", controlOptions{key: "release-notes"})
+			controller.infoBubble(context, notes, "release-notes", notes.Clicked(), func() {
 				controller.openModal("release-notes")
-			}
+			})
 		}
 		canDownload := update.Available != "" && !working && update.State != "blocked" && update.State != "ready" && update.State != "waiting" && update.State != "waiting-safe-switch" && update.State != "applying" && update.State != "pending-startup-confirmation"
 		if canDownload {
@@ -471,9 +472,10 @@ func (controller *Controller) updateSettings(context *native.Context) {
 					controller.settingsSection = 2
 				}
 			}
-			if secondaryButton(context, "更新错误详情", controlOptions{key: "update-error-detail"}).Clicked() {
+			updateError := secondaryButton(context, "更新错误详情", controlOptions{key: "update-error-detail"})
+			controller.infoBubble(context, updateError, "update-error-detail", updateError.Clicked(), func() {
 				controller.showText("更新错误详情", update.Error+"\n\n"+update.Details)
-			}
+			})
 		}
 		if update.SourceURL != "" {
 			if actions, ok := controller.actions.(interface{ OpenUpdateSource() }); ok {
