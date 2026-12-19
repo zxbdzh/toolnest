@@ -39,3 +39,16 @@ func TestInZoneUsesMonitorTopEdge(t *testing.T) {
 		t.Fatal("屏幕中部不应触发")
 	}
 }
+
+// 彩虹色标必须从左端 0 排到右端 1 且不透明，渐变才正好铺满整条线。
+func TestRainbowStopsSpanFullWidth(t *testing.T) {
+	for index := 1; index < len(rainbowStops); index++ {
+		if rainbowStops[index].Position <= rainbowStops[index-1].Position {
+			t.Fatalf("第 %d 个色标的位置没有递增", index)
+		}
+	}
+	first, last := rainbowStops[0], rainbowStops[len(rainbowStops)-1]
+	if first.Position != 0 || last.Position != 1 || first.Color.A != 1 || last.Color.A != 1 {
+		t.Errorf("彩虹应从左端 0 铺到右端 1 且两端不透明")
+	}
+}

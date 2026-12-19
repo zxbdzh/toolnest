@@ -18,15 +18,14 @@ const (
 	bandFadeStep = 16 * time.Millisecond
 	bandHeight   = 3
 
-	// bandRed、bandGreen、bandBlue 是底色 #718da8；sweep* 是亮光的颜色（近白带蓝）和中心不透明度。
-	bandRed, bandGreen, bandBlue    = 0x71 / 255.0, 0x8d / 255.0, 0xa8 / 255.0
+	// sweep* 是亮光的颜色（近白带蓝）和中心不透明度。
 	sweepRed, sweepGreen, sweepBlue = 0.93, 0.96, 1.0
 	sweepPeak                       = 0.85
 
 	// bandTimer 是光带窗口的定时器编号，wmTimer 是它的消息。
 	bandTimer = 1
 	wmTimer   = 0x0113
-	// bandColor 是 #718da8 的 COLORREF（0x00BBGGRR），bandOpacity 约 70%。
+	// bandColor 是 Direct2D 不可用时的备用线色 #718da8（COLORREF，0x00BBGGRR）；bandOpacity 约 70%。
 	bandColor   = 0x00A88D71
 	bandOpacity = 0.7
 
@@ -102,7 +101,7 @@ type band struct {
 	foreground  uintptr
 	elevated    bool
 	monitor     rect
-	target      renderTarget
+	target      unsafe.Pointer
 	targetWidth int
 	startedAt   time.Time
 	polls       int
@@ -128,7 +127,9 @@ func (band *band) run() {
 	activeBand.Store(band)
 	defer func() {
 		activeBand.Store(nil)
-		band.target.release()
+		if band.target != nil {
+			comCall(band.target, comRelease)
+		}
 		band.releaseDesktops()
 		destroyWindow.Call(band.window)
 	}()

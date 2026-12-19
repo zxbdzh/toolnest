@@ -28,13 +28,13 @@ const factoryCreateHwndRenderTarget = 14
 // ID2D1RenderTarget 的虚表下标：IUnknown 占 0–2，ID2D1Object::GetFactory 占 3；
 // HwndRenderTarget 继承它，Resize 排在它 53 个方法之后。
 const (
-	targetCreateSolidColorBrush        = 8
 	targetCreateGradientStopCollection = 9
 	targetCreateLinearGradientBrush    = 10
 	targetFillRectangle                = 17
 	targetClear                        = 47
 	targetBeginDraw                    = 48
 	targetEndDraw                      = 49
+	targetGetDpi                       = 52
 	targetResize                       = 58
 )
 
@@ -76,85 +76,92 @@ func comCall(object unsafe.Pointer, index int, args ...uintptr) uintptr {
 	return result
 }
 
-// renderTarget 是光带窗口上的 Direct2D 渲染目标，底色画刷随它一起创建。
-type renderTarget struct {
-	target unsafe.Pointer
-	brush  unsafe.Pointer
+// rainbowStops 是光带从左到右的颜色：红、橙、黄、绿、青、蓝、紫，等距排开、不流动。
+var rainbowStops = [...]d2dGradientStop{
+	{Position: 0, Color: d2dColor{R: 1, A: 1}},
+	{Position: 1.0 / 6, Color: d2dColor{R: 1, G: 0.5, A: 1}},
+	{Position: 2.0 / 6, Color: d2dColor{R: 1, G: 1, A: 1}},
+	{Position: 3.0 / 6, Color: d2dColor{G: 1, A: 1}},
+	{Position: 4.0 / 6, Color: d2dColor{G: 1, B: 1, A: 1}},
+	{Position: 5.0 / 6, Color: d2dColor{B: 1, A: 1}},
+	{Position: 1, Color: d2dColor{R: 0.5, B: 1, A: 1}},
 }
 
-// newRenderTarget 在窗口上建渲染目标；Direct2D 不可用时返回零值，光带退回窗口类背景色。
-func newRenderTarget(window uintptr, width, height int) renderTarget {
+// sweepStops 是亮光的颜色：两端透明，中间是近白带蓝的亮色。
+var sweepStops = [...]d2dGradientStop{
+	{Position: 0, Color: d2dColor{R: sweepRed, G: sweepGreen, B: sweepBlue}},
+	{Position: 0.5, Color: d2dColor{R: sweepRed, G: sweepGreen, B: sweepBlue, A: sweepPeak}},
+	{Position: 1, Color: d2dColor{R: sweepRed, G: sweepGreen, B: sweepBlue}},
+}
+
+// newRenderTarget 在窗口上建渲染目标；Direct2D 不可用时返回 nil，光带退回窗口类背景色。
+func newRenderTarget(window uintptr, width, height int) unsafe.Pointer {
 	if d2d1.Load() != nil {
-		return renderTarget{}
+		return nil
 	}
 	var factory unsafe.Pointer
 	if result, _, _ := d2d1CreateFactory.Call(0, uintptr(unsafe.Pointer(&iidD2D1Factory)), 0, uintptr(unsafe.Pointer(&factory))); result != 0 || factory == nil {
-		return renderTarget{}
+		return nil
 	}
 	defer comCall(factory, comRelease)
-	var created renderTarget
 	properties := d2dRenderTargetProperties{}
 	hwnd := d2dHwndRenderTargetProperties{Window: window, Width: uint32(width), Height: uint32(height)}
-	if comCall(factory, factoryCreateHwndRenderTarget, uintptr(unsafe.Pointer(&properties)), uintptr(unsafe.Pointer(&hwnd)), uintptr(unsafe.Pointer(&created.target))) != 0 || created.target == nil {
-		return renderTarget{}
+	var target unsafe.Pointer
+	if comCall(factory, factoryCreateHwndRenderTarget, uintptr(unsafe.Pointer(&properties)), uintptr(unsafe.Pointer(&hwnd)), uintptr(unsafe.Pointer(&target))) != 0 {
+		return nil
 	}
-	color := d2dColor{R: bandRed, G: bandGreen, B: bandBlue, A: 1}
-	if comCall(created.target, targetCreateSolidColorBrush, uintptr(unsafe.Pointer(&color)), 0, uintptr(unsafe.Pointer(&created.brush))) != 0 {
-		created.brush = nil
-	}
-	return created
+	return target
 }
 
-func (target renderTarget) release() {
-	if target.brush != nil {
-		comCall(target.brush, comRelease)
-	}
-	if target.target != nil {
-		comCall(target.target, comRelease)
-	}
-}
-
-// draw 画一帧：先铺满底色，再叠一道从左向右扫过的亮光。亮光两端不透明度为 0，和底色融为一体。
+// draw 画一帧：整条线铺一道彩虹，再叠一道从左向右扫过的亮光。亮光两端不透明度为 0，和底色融为一体。
 func (band *band) draw(width int, now time.Time) {
-	if band.target.target == nil {
+	if band.target == nil {
 		band.target = newRenderTarget(band.window, width, bandHeight)
 		band.targetWidth = width
 	} else if width != band.targetWidth {
 		size := d2dSizeU{Width: uint32(width), Height: bandHeight}
-		comCall(band.target.target, targetResize, uintptr(unsafe.Pointer(&size)))
+		comCall(band.target, targetResize, uintptr(unsafe.Pointer(&size)))
 		band.targetWidth = width
 	}
-	if band.target.target == nil {
+	if band.target == nil {
 		return
 	}
-	comCall(band.target.target, targetBeginDraw)
+	comCall(band.target, targetBeginDraw)
 	clear := d2dColor{}
-	comCall(band.target.target, targetClear, uintptr(unsafe.Pointer(&clear)))
-	full := d2dRect{Right: float32(width), Bottom: bandHeight}
-	comCall(band.target.target, targetFillRectangle, uintptr(unsafe.Pointer(&full)), uintptr(band.target.brush))
-	band.drawSweep(full, BandSweep(now.Sub(band.startedAt), width))
-	if comCall(band.target.target, targetEndDraw, 0, 0) == d2dErrRecreateTarget {
-		band.target.release()
-		band.target = renderTarget{}
+	comCall(band.target, targetClear, uintptr(unsafe.Pointer(&clear)))
+	// Direct2D 按窗口的 DPI 画，坐标单位不一定是像素；换算后彩虹才正好铺满窗口宽度。
+	scale := band.dipScale()
+	full := d2dRect{Right: float32(width) / scale, Bottom: bandHeight / scale}
+	band.fillGradient(full, 0, float32(width)/scale, rainbowStops[:])
+	x := BandSweep(now.Sub(band.startedAt), width) / scale
+	band.fillGradient(full, x, x+bandSweepWidth/scale, sweepStops[:])
+	if comCall(band.target, targetEndDraw, 0, 0) == d2dErrRecreateTarget {
+		comCall(band.target, comRelease)
+		band.target = nil
 	}
 }
 
-// drawSweep 在横坐标 x 处画亮光：一条中间亮、两端透明的横向渐变。
-func (band *band) drawSweep(full d2dRect, x float32) {
-	var stops, brush unsafe.Pointer
-	colors := [3]d2dGradientStop{
-		{Position: 0, Color: d2dColor{R: sweepRed, G: sweepGreen, B: sweepBlue}},
-		{Position: 0.5, Color: d2dColor{R: sweepRed, G: sweepGreen, B: sweepBlue, A: sweepPeak}},
-		{Position: 1, Color: d2dColor{R: sweepRed, G: sweepGreen, B: sweepBlue}},
+// dipScale 返回渲染目标一个坐标单位对应的像素数：100% 缩放下是 1。读不到合理值时按 1 处理。
+func (band *band) dipScale() float32 {
+	dpiX, dpiY := float32(96), float32(96)
+	comCall(band.target, targetGetDpi, uintptr(unsafe.Pointer(&dpiX)), uintptr(unsafe.Pointer(&dpiY)))
+	if scale := dpiY / 96; scale >= 0.5 && scale <= 4 {
+		return scale
 	}
-	if comCall(band.target.target, targetCreateGradientStopCollection, uintptr(unsafe.Pointer(&colors[0])), uintptr(len(colors)), 0, 0, uintptr(unsafe.Pointer(&stops))) != 0 {
+	return 1
+}
+
+// fillGradient 用 stops 描述的横向渐变铺满 full，渐变从 fromX 画到 toX。
+func (band *band) fillGradient(full d2dRect, fromX, toX float32, stops []d2dGradientStop) {
+	var collection, brush unsafe.Pointer
+	if comCall(band.target, targetCreateGradientStopCollection, uintptr(unsafe.Pointer(&stops[0])), uintptr(len(stops)), 0, 0, uintptr(unsafe.Pointer(&collection))) != 0 {
 		return
 	}
-	defer comCall(stops, comRelease)
-	line := d2dLinearGradient{StartX: x, EndX: x + bandSweepWidth}
-	if comCall(band.target.target, targetCreateLinearGradientBrush, uintptr(unsafe.Pointer(&line)), 0, uintptr(stops), uintptr(unsafe.Pointer(&brush))) != 0 {
+	defer comCall(collection, comRelease)
+	line := d2dLinearGradient{StartX: fromX, EndX: toX}
+	if comCall(band.target, targetCreateLinearGradientBrush, uintptr(unsafe.Pointer(&line)), 0, uintptr(collection), uintptr(unsafe.Pointer(&brush))) != 0 {
 		return
 	}
 	defer comCall(brush, comRelease)
-	comCall(band.target.target, targetFillRectangle, uintptr(unsafe.Pointer(&full)), uintptr(brush))
+	comCall(band.target, targetFillRectangle, uintptr(unsafe.Pointer(&full)), uintptr(brush))
 }
