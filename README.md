@@ -1,6 +1,10 @@
 # ToolNest
 
-Windows 桌面工具箱，提供 PATH 查看、快照备份、差异比较、安全恢复和滚轮切换虚拟桌面。使用 Go 和 [MyGo](https://github.com/egoist/mygo) 原生 UI，支持浅色与深色主题。
+**装完开发工具，原来能用的命令突然找不到了？** 先把 Windows 的 PATH 和上次快照对一下，看看哪一项被删了、哪一项换了顺序。
+
+[![GitHub release](https://img.shields.io/github/v/release/zxbdzh/toolnest?color=3572A5)](https://github.com/zxbdzh/toolnest/releases/latest) [![MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-3572A5)](LICENSE) [![GitHub stars](https://img.shields.io/github/stars/zxbdzh/toolnest?color=3572A5)](https://github.com/zxbdzh/toolnest/stargazers)
+
+[下载与安装](#下载与安装) · [第一次备份](#第一次备份) · [常见问题](#常见问题) · [反馈与贡献](#反馈与贡献)
 
 ## 下载与安装
 
@@ -12,7 +16,15 @@ Windows 桌面工具箱，提供 PATH 查看、快照备份、差异比较、安
 
 此前的本地 0.1.x 版本用于开发验收，不属于公开版本序列。请先退出再手动覆盖安装当前公开版本；软件不会自动将更高版本号降级。
 
+## 第一次备份
+
+1. **先留一份原样。** 在概览核对用户 PATH 和系统 PATH，手动保存快照。只查看、复制和备份不会写入 PATH。
+2. **装完工具再比较。** 从「可用快照」打开旧记录。先看缺失的目录，再看顺序；同名程序可能来自不同位置。
+3. **确实需要才恢复。** 在差异预览里核对范围。恢复会改写选中的 PATH；程序会先创建保护快照，系统范围可能请求管理员授权。
+
 ## 功能
+
+使用 Go 和 [MyGo](https://github.com/egoist/mygo) 原生界面，支持浅色、深色主题和可选的滚轮切换虚拟桌面。
 
 - 查看、搜索和完整复制用户与系统 PATH，保留顺序、重复项、空项和变量。
 - 手动保存快照、比较历史变化，备份后直接查看本次快照。
@@ -30,7 +42,34 @@ Windows 桌面工具箱，提供 PATH 查看、快照备份、差异比较、安
 - 内置 MiSans，提供三档字号；减少透明度时，磨砂区域改用实色背景。
 - 「桌面切换」默认关闭。启用后，在屏幕顶部 8 像素内向上滚动切到上一个虚拟桌面，向下滚动切到下一个。顶部提示线可以单独关闭。
 
-查看、搜索、复制和备份不会修改 PATH。**恢复会在预览确认后修改所选范围**；系统范围按需请求管理员授权。
+## 常见问题
+
+<details>
+<summary>保存之后能撤回恢复操作吗？</summary>
+
+找到恢复前创建的保护快照，重新预览差异并确认要写回的范围。不要在没核对差异时反复恢复。
+
+</details>
+
+<details>
+<summary>为什么计划执行了却没有新快照？</summary>
+
+PATH 没有变化时只记检查结果。隐藏到托盘后计划继续，彻底退出后会停止。
+
+</details>
+
+<details>
+<summary>滚动鼠标会切换桌面吗？</summary>
+
+默认关闭。只在启用「桌面切换」后，屏幕顶部 8 像素以内的滚轮动作才用于切换。
+
+</details>
+
+## 反馈与贡献
+
+[反馈问题](https://github.com/zxbdzh/toolnest/issues/new?template=bug_report.yml) · [提出建议](https://github.com/zxbdzh/toolnest/issues/new?template=feature_request.yml) · [贡献指南](CONTRIBUTING.md)
+
+请用虚构目录名说明顺序，例如「工具甲排在工具乙之前」 变成 `C:\B;C:\A`，不要上传自己的 PATH、快照或代理信息。
 
 ## 开发与验证
 
@@ -63,7 +102,6 @@ pwsh -File .\scripts\build.ps1 -Task format -Go '<Go 1.27.4 的 go.exe>'
 - [Magpie 与 MyGo 的安装更新调研](docs/research/installation-and-updates.md)。
 - [安装与发布](packaging/README.md)：测试签名、Authenticode、发布门禁与数据保留。
 - [发布说明](docs/releases/0.0.7.md)。
-- [问题反馈](https://github.com/zxbdzh/toolnest/issues)。
 - [第三方许可](THIRD_PARTY_NOTICES.md)。
 
 当前版本面向 Windows 11 x64，采用应用内磨砂、清晰的内容层次和跟随系统的明暗主题；具备软件内部备份计划、托盘与关闭记忆、安装包和自动更新，网络使用工具箱公共代理配置。安装、代理下载与跨版本更新均属于验收范围。

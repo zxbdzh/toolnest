@@ -1,0 +1,27 @@
+name: "反馈问题 / Bug"
+description: "报告 ToolNest 的异常行为 / Report unexpected behavior"
+body:
+  - type: markdown
+    attributes:
+      value: "公开内容 / Public · 不上传真实 PATH、快照、注册表导出或代理配置。"
+  - type: input
+    id: environment
+    attributes:
+      label: "版本与环境 / Environment"
+      description: "ToolNest 版本、Windows 版本与架构"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: "复现步骤 / Steps to reproduce"
+      description: "用虚构路径说明用户或系统范围、快照、比较或恢复步骤。"
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: "预期和实际结果 / Expected vs. actual"
+      description: "哪一步开始不同？如有报错，只摘录脱敏后的关键一行。 / Where did it diverge? Quote only a redacted error line."
+    validations:
+      required: true
