@@ -74,4 +74,4 @@ pwsh -File .\scripts\build.ps1 -Task format -Go '<Go 1.27.4 的 go.exe>'
 
 ## 许可
 
-[MIT](LICENSE)。
+[MITNC-1.0](LICENSE)。
