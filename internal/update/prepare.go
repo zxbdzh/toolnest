@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"toolnest/internal/ghmirror"
 	"toolnest/internal/network"
 )
 
@@ -165,6 +166,37 @@ func (manager *Manager) download(ctx context.Context, client *network.Client, en
 	if err != nil || len(decoded) != ed25519.SignatureSize {
 		return ErrSignature
 	}
+	if source, ok := manager.config.Source.(githubSource); !ok || source.repository != "zxbdzh/toolnest" || !publicAsset(endpoint) {
+		return manager.downloadOne(ctx, client, endpoint, size, signature, destination)
+	}
+	routes, _ := ghmirror.Downloads.Order(ghmirror.URLs(endpoint))
+	var first error
+	for _, u := range routes {
+		err := manager.downloadOne(ctx, client, u, size, signature, destination)
+		if err == nil {
+			ghmirror.Downloads.Success(u)
+			return nil
+		}
+		var local *os.PathError
+		if ctx.Err() != nil || errors.As(err, &local) {
+			return err
+		}
+		ghmirror.Downloads.Failure(u)
+		if first == nil {
+			first = err
+		}
+	}
+	if first == nil {
+		return network.ErrNetwork
+	}
+	return first
+}
+
+func (manager *Manager) downloadOne(ctx context.Context, client *network.Client, endpoint string, size int64, signature, destination string) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	watch := time.AfterFunc(10*time.Second, cancel)
+	defer watch.Stop()
 	response, err := open(ctx, client, endpoint, manager.config.Source.allow)
 	if err != nil {
 		return err
@@ -177,8 +209,16 @@ func (manager *Manager) download(ctx context.Context, client *network.Client, en
 	if err != nil {
 		return err
 	}
+	// 仅清理本次独占创建的半包，避免下条线路因目标已存在而失败。
+	verified := false
+	defer func() {
+		if !verified {
+			os.Remove(destination)
+		}
+	}()
 	started := time.Now()
 	reader := &progressReader{reader: io.LimitReader(response.Body, size+1), progress: func(downloaded int64) {
+		watch.Reset(10 * time.Second)
 		manager.set(func(status *Status) {
 			status.Phase = Downloading
 			status.Downloaded = downloaded
@@ -187,6 +227,7 @@ func (manager *Manager) download(ctx context.Context, client *network.Client, en
 		})
 	}}
 	count, copyErr := io.Copy(file, reader)
+	watch.Stop()
 	syncErr := file.Sync()
 	closeErr := file.Close()
 	if ctx.Err() != nil {
@@ -204,7 +245,9 @@ func (manager *Manager) download(ctx context.Context, client *network.Client, en
 	if count != size {
 		return ErrSize
 	}
-	return verifyFile(destination, size, signature, manager.key, manager.config.MaxDownload)
+	err = verifyFile(destination, size, signature, manager.key, manager.config.MaxDownload)
+	verified = err == nil
+	return err
 }
 
 type progressReader struct {
