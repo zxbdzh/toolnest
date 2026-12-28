@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 
+	"toolnest/internal/ghmirror"
 	"toolnest/internal/network"
 )
 
@@ -69,7 +70,19 @@ func (source githubSource) Endpoint() string {
 func (source githubSource) latest(ctx context.Context, client *network.Client) (*Release, error) {
 	// latest/download 由 GitHub 解析最新正式发行，不消耗共享出口的匿名 API 配额。
 	// 仍只走用户配置的客户端；大小、稳定版本、归档签名和归档内版本绑定由原有流程核验。
-	return readManifest(ctx, client, source.Endpoint(), source.allow)
+	if source.repository != "zxbdzh/toolnest" {
+		return readManifest(ctx, client, source.Endpoint(), source.allow)
+	}
+	return ghmirror.First(ctx, ghmirror.Manifests, ghmirror.URLs(source.Endpoint()), func(ctx context.Context, u string) (*Release, error) {
+		release, err := readManifest(ctx, client, u, source.allow)
+		if err == nil {
+			err = validateRelease(release, 1<<63-1)
+		}
+		if err != nil && ctx.Err() == nil {
+			ghmirror.Manifests.Failure(u)
+		}
+		return release, err
+	})
 }
 
 type testSource struct{ endpoint string }
@@ -135,6 +148,12 @@ func open(ctx context.Context, client *network.Client, endpoint string, allow fu
 		response.Body.Close()
 		return nil, network.ErrRedirect
 	}
+	// 只记录内置公开仓库的线路；自定义地址不进入共享池。
+	if strings.HasSuffix(endpoint, "/zxbdzh/toolnest/releases/latest/download/update-windows-amd64.json") {
+		ghmirror.Manifests.Observe(endpoint, response)
+	} else if strings.Contains(endpoint, "github.com/zxbdzh/toolnest/releases/download/") {
+		ghmirror.Downloads.Observe(endpoint, response)
+	}
 	if response.StatusCode != http.StatusOK {
 		response.Body.Close()
 		return nil, &network.HTTPStatusError{StatusCode: response.StatusCode}
@@ -153,6 +172,17 @@ func readManifest(ctx context.Context, client *network.Client, endpoint string, 
 	if !allow(release.URL) {
 		return nil, ErrArchive
 	}
+	if strings.HasSuffix(endpoint, "/zxbdzh/toolnest/releases/latest/download/update-windows-amd64.json") {
+		// 镜像不能把安装包、差分包或说明重定向到无关仓库。
+		if !publicAsset(release.URL) || release.NotesURL != "" && !publicAsset(release.NotesURL) {
+			return nil, ErrArchive
+		}
+		for _, delta := range release.Deltas {
+			if !publicAsset(delta.URL) {
+				return nil, ErrArchive
+			}
+		}
+	}
 	if release.NotesURL != "" {
 		notes, err := fetch(ctx, client, release.NotesURL, maxMetadata, allow)
 		if err != nil {
@@ -165,6 +195,10 @@ func readManifest(ctx context.Context, client *network.Client, endpoint string, 
 		release.Notes = string(notes)
 	}
 	return &release, nil
+}
+func publicAsset(raw string) bool {
+	return strings.HasPrefix(raw, "https://github.com/zxbdzh/toolnest/releases/download/") &&
+		!strings.ContainsAny(raw, "?#%\\") && !strings.Contains(raw, "/../")
 }
 func validateRelease(release *Release, limit int64) error {
 	if release == nil {

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"toolnest/internal/ghmirror"
 	"toolnest/internal/network"
 )
 
@@ -134,6 +135,34 @@ func TestGitHubDiscoveryRetainsHTTPFailure(t *testing.T) {
 	}
 }
 
+// 直连失败、首个镜像传来坏包时，下一条线路仍能重下并验签。
+func TestGitHubPublicMirrorFallback(t *testing.T) {
+	oldAPI, oldFiles := ghmirror.Manifests, ghmirror.Downloads
+	ghmirror.Manifests, ghmirror.Downloads = new(ghmirror.Pool), new(ghmirror.Pool)
+	defer func() { ghmirror.Manifests, ghmirror.Downloads = oldAPI, oldFiles }()
+	f := newFixture(t)
+	f.release.URL = "https://github.com/zxbdzh/toolnest/releases/download/v1.1.0/update.tar.gz"
+	f.release.NotesURL = ""
+	f.manager.config.Source, _ = GitHub("zxbdzh/toolnest")
+	f.manager.config.Network = githubFixtureNetwork(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Host == "github.com":
+			http.Error(w, "unavailable", 503)
+		case strings.HasSuffix(r.URL.Path, ".json"):
+			_ = json.NewEncoder(w).Encode(f.release)
+		case r.Host == "ghfast.top":
+			_, _ = w.Write(make([]byte, len(f.archive)))
+		default:
+			_, _ = w.Write(f.archive)
+		}
+	}))
+	if _, err := f.manager.Check(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.manager.Prepare(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
 func TestGitHubRedirectedReleaseStillVerifiesSignedArchive(t *testing.T) {
 	for _, tamper := range []bool{false, true} {
 		t.Run(map[bool]string{false: "signed", true: "tampered"}[tamper], func(t *testing.T) {
