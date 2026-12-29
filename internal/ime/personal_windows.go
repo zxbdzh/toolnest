@@ -1,0 +1,359 @@
+package ime
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
+	"toolnest/internal/core"
+)
+
+func legacyRoot() string { return filepath.Join(os.Getenv("LOCALAPPDATA"), "EndfieldWanxiangSync") }
+func (s *Service) probe() (bool, bool, bool, string) {
+	base, i := installation()
+	_, d := detect()
+	_, e := os.Stat(filepath.Join(legacyRoot(), "account.dpapi"))
+	var current string
+	if i == nil {
+		current = productVersion(base)
+	}
+	return i == nil, d == nil, e == nil, current
+}
+func (s *Service) idle() bool { return ready(false) }
+func readAccount(dir string, id int64, c *client) (*account, error) {
+	if id <= 0 {
+		return nil, errors.New("请填写 GitHub 原仓库的数字 ID")
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "account.dpapi"))
+	if err != nil {
+		return nil, errors.New("未找到本机授权")
+	}
+	raw, err := protect(binding(id), b, false)
+	if err != nil {
+		return nil, errors.New("无法读取授权，请核对原仓库数字 ID 和 Windows 用户")
+	}
+	defer clear(raw)
+	var a account
+	if json.Unmarshal(raw, &a) != nil || !validID.MatchString(a.ID) || len(a.Salt) != 16 || len(a.Key) != 32 || a.Client == "" || a.Token == "" || a.Refresh == "" || (a.RepoID != 0 && a.RepoID != id) {
+		return nil, errData
+	}
+	a.api = c
+	a.RepoID = id
+	return &a, nil
+}
+func storeAccount(dir string, a *account) error {
+	raw, err := json.Marshal(a)
+	if err != nil {
+		return err
+	}
+	defer clear(raw)
+	enc, err := protect(binding(a.RepoID), raw, true)
+	if err != nil {
+		return err
+	}
+	return core.AtomicWrite(filepath.Join(dir, "account.dpapi"), enc, true)
+}
+func (s *Service) personal(c *client, op, arg string, auto bool) error {
+	p := s.prefs
+	d, err := detect()
+	if err != nil {
+		return err
+	}
+	if op == "sync" && !p.Enabled {
+		return errors.New("尚未启用同步")
+	}
+	legacy := legacyRoot()
+	take := op == "takeover"
+	if take && (!s.View().Legacy || p.RepoID != 0) {
+		return errors.New("无法重复接管，请检查旧版状态")
+	}
+	if !take && !p.Migrated && s.View().Legacy {
+		return errors.New("已检测到独立版，请先验证并接管同步")
+	}
+	if _, err = os.Stat(legacy); err == nil {
+		if err = core.CheckDirectory(legacy); err != nil {
+			return err
+		}
+		h, e := lock(legacy, "worker.lock")
+		if e != nil {
+			return errors.New("独立版正在使用词库，请稍后重试")
+		}
+		defer windows.CloseHandle(h)
+		if p.Migrated {
+			// 接管后若独立版被手动重启，不让两套计划交替写入同一份个人词库。
+			watch, e := lock(legacy, "watch.lock")
+			if e != nil {
+				return errors.New("检测到独立版后台，请先停用独立版再同步")
+			}
+			defer windows.CloseHandle(watch)
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	a := &account{api: c}
+	if take {
+		id, e := strconv.ParseInt(arg, 10, 64)
+		if e != nil || id <= 0 {
+			return errors.New("请填写旧版仓库的数字 ID")
+		}
+		a, err = readAccount(legacy, id, c)
+	} else if p.RepoID != 0 {
+		a, err = readAccount(s.cfg.Root, p.RepoID, c)
+	}
+	if err != nil {
+		return err
+	}
+	if take {
+		// 验证前绝不轮换旧版刷新令牌；换绑时仅允许原仓库，保留加密上下文和设备标识。
+		if a.Expires <= time.Now().Unix()+300 {
+			err = httpError(401)
+		} else {
+			err = a.scope()
+		}
+		if errors.Is(err, httpError(401)) || errors.Is(err, httpError(403)) {
+			if !s.View().CanAuthorize {
+				return errors.New("旧授权需要刷新，当前版本尚未配置新应用。请先使用独立版重新授权，再验证接管。")
+			}
+			if _, e := s.ask("confirm", "旧授权失效。是否用 ToolNest GitHub App 重新授权原仓库？"); e != nil {
+				return e
+			}
+			err = s.authorize(a)
+		}
+		if err != nil {
+			return err
+		}
+		if err = s.unlock(a, true); err != nil {
+			return err
+		}
+	} else if a.ID == "" || op == "login" {
+		if err = s.authorize(a); err != nil {
+			return err
+		}
+		if _, err = s.ask("confirm", "使用私有仓库 "+a.RepoName+" 同步个人词库？"); err != nil {
+			return err
+		}
+		if err = s.unlock(a, p.RepoID != 0 && a.Seen); err != nil {
+			return err
+		}
+	} else {
+		if a.Expires <= time.Now().Unix()+300 {
+			if err = a.grant(url.Values{"grant_type": {"refresh_token"}, "refresh_token": {a.Refresh}}); err != nil {
+				return err
+			}
+			if err = storeAccount(s.cfg.Root, a); err != nil {
+				return err
+			}
+		}
+		if err = a.scope(); err != nil {
+			return err
+		}
+	}
+	if err = c.ctx.Err(); err != nil {
+		return err
+	}
+	p.RepoID, p.Repository = a.RepoID, a.RepoName
+	if take {
+		if !ready(true) {
+			return errBusy
+		}
+		b, e := d.backup()
+		if e != nil || !validDict(b) {
+			return errors.New("旧版词库备份失败，未接管")
+		}
+		bk, e := os.MkdirTemp(s.cfg.Root, "before-takeover-")
+		if e != nil {
+			return e
+		}
+		protected, e := protect(binding(a.RepoID), b, true)
+		if e != nil {
+			return e
+		}
+		if e = core.AtomicWrite(filepath.Join(bk, "wanxiang.dpapi"), protected, false); e != nil {
+			return e
+		}
+		old, e := os.ReadFile(filepath.Join(legacy, "account.dpapi"))
+		if e != nil {
+			return e
+		}
+		if e = core.AtomicWrite(filepath.Join(bk, "account.dpapi"), old, false); e != nil {
+			return e
+		}
+		if _, e = s.ask("confirm", "已核对 "+p.Repository+" 的加密快照并备份本机词库。接管将停止独立版后台、移除其登录自启，保留原程序。是否接管？"); e != nil {
+			return e
+		}
+		p.Migrated = true
+	}
+	p.Enabled = true
+	askStartup := !p.Asked
+	p.Asked = true
+	if op != "sync" {
+		commit := func() error {
+			if e := c.ctx.Err(); e != nil {
+				return e
+			}
+			if e := storeAccount(s.cfg.Root, a); e != nil {
+				return e
+			}
+			if take {
+				if e := syncDict(c.ctx, a, d, func() error { return storeAccount(s.cfg.Root, a) }, func() bool { return ready(true) }); e != nil {
+					return e
+				}
+				p.LastSync = time.Now().Format("2006-01-02 15:04")
+			}
+			return s.save(p)
+		}
+		if take {
+			err = handoff(legacy, commit)
+		} else {
+			err = commit()
+		}
+		if err != nil {
+			return err
+		}
+		if askStartup {
+			s.change(func(v *View) { v.AskStartup = true })
+		}
+	}
+	if take {
+		s.message("已接管同步并完成首次合并，旧程序和备份已保留")
+		return nil
+	}
+	if err = syncDict(c.ctx, a, d, func() error { return storeAccount(s.cfg.Root, a) }, func() bool { return ready(!auto) }); err != nil {
+		return err
+	}
+	p.LastSync = time.Now().Format("2006-01-02 15:04")
+	if err = s.save(p); err != nil {
+		return err
+	}
+	s.message("个人词库同步完成")
+	return nil
+}
+func syncDict(ctx context.Context, a *account, d dictionary, save func() error, available func() bool) error {
+	data, sha, err := a.download()
+	if err != nil {
+		return err
+	}
+	snap := snapshots{}
+	if sha != "" {
+		snap, err = a.open(data)
+		if err != nil {
+			return err
+		}
+		a.Seen = true
+	}
+	out, err := a.exchange(snap, d, save, func() bool { return ctx.Err() == nil && available() })
+	if err != nil {
+		return err
+	}
+	if out == nil {
+		return nil
+	}
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+	if err = a.upload(out, sha); err != nil {
+		return err
+	}
+	a.Seen = true
+	return save()
+}
+
+// 仅操作本人当前会话、已识别目录中的独立版启动项。只发协作退出信号，不强杀。
+const runKey = "Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+const runName = "RimeSyncGo"
+
+func handoff(dir string, commit func() error) error {
+	key, e := registry.OpenKey(registry.CURRENT_USER, runKey, registry.QUERY_VALUE|registry.SET_VALUE)
+	if e != nil {
+		return e
+	}
+	defer key.Close()
+	cmd, _, e := key.GetStringValue(runName)
+	if e != nil {
+		return errors.New("无法确认旧版自启归属，未接管")
+	}
+	bin, e := legacyExecutable(cmd)
+	if e != nil {
+		return e
+	}
+	wasRunning, e := oldProcess(bin)
+	if e != nil {
+		return e
+	}
+	if e = core.AtomicWrite(filepath.Join(dir, "toolnest-previous-run.txt"), []byte(cmd), true); e != nil {
+		return e
+	}
+	if wasRunning {
+		ev, err := windows.OpenEvent(windows.EVENT_MODIFY_STATE, false, windows.StringToUTF16Ptr("Local\\EndfieldWanxiangSync.Go.Stop"))
+		if err != nil {
+			return err
+		}
+		err = windows.SetEvent(ev)
+		windows.CloseHandle(ev)
+		if err != nil {
+			return err
+		}
+		for i := 0; i < 100; i++ {
+			alive, err := oldProcess(bin)
+			if err != nil {
+				return err
+			}
+			if !alive {
+				break
+			}
+			if i == 99 {
+				return errors.New("旧版仍在运行，未移除启动项")
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	return finishHandoff(dir, key, cmd, commit, func() error {
+		if wasRunning {
+			return restartOld(bin)
+		}
+		return nil
+	})
+}
+
+type startupEntry interface {
+	GetStringValue(string) (string, uint32, error)
+	DeleteValue(string) error
+	SetStringValue(string, string) error
+}
+
+// 每次写入前重新校验归属，失败恢复自启时不得覆盖别人刚设置的新值。
+func finishHandoff(dir string, key startupEntry, cmd string, commit, resume func() error) error {
+	removed := false
+	e := func() error {
+		h, err := lock(dir, "watch.lock")
+		if err != nil {
+			return err
+		}
+		defer windows.CloseHandle(h)
+		if now, _, err := key.GetStringValue(runName); err != nil || now != cmd {
+			return errors.New("旧版启动项已改变，已中止")
+		}
+		if err = key.DeleteValue(runName); err != nil {
+			return err
+		}
+		removed = true
+		return commit()
+	}()
+	if e != nil {
+		if removed {
+			if _, _, err := key.GetStringValue(runName); !errors.Is(err, registry.ErrNotExist) {
+				return fmt.Errorf("启动项发生变化，请检查：%w", e)
+			}
+			e = errors.Join(e, key.SetStringValue(runName, cmd))
+		}
+		e = errors.Join(e, resume())
+	}
+	return e
+}

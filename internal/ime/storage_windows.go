@@ -1,0 +1,160 @@
+package ime
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"syscall"
+	"unsafe"
+)
+
+func protect(aad, raw []byte, seal bool) ([]byte, error) {
+	if len(raw) == 0 || len(raw) > maxFile {
+		return nil, errData
+	}
+	input := windows.DataBlob{Size: uint32(len(raw)), Data: &raw[0]}
+	extra := windows.DataBlob{Size: uint32(len(aad)), Data: &aad[0]}
+	var out windows.DataBlob
+	var err error
+	if seal {
+		err = windows.CryptProtectData(&input, nil, &extra, 0, nil, windows.CRYPTPROTECT_UI_FORBIDDEN, &out)
+	} else {
+		err = windows.CryptUnprotectData(&input, nil, &extra, 0, nil, windows.CRYPTPROTECT_UI_FORBIDDEN, &out)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer windows.LocalFree(windows.Handle(unsafe.Pointer(out.Data)))
+	return bytes.Clone(unsafe.Slice(out.Data, out.Size)), nil
+}
+func lock(root, name string) (windows.Handle, error) {
+	p, err := windows.UTF16PtrFromString(filepath.Join(root, name))
+	if err != nil {
+		return 0, err
+	}
+	return windows.CreateFile(p, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil, windows.OPEN_ALWAYS, windows.FILE_ATTRIBUTE_NORMAL, 0)
+}
+
+type rime struct{ exe, profile, path string }
+
+func value(key registry.Key, name string, flags uint32) (string, error) {
+	k, e := registry.OpenKey(key, "SOFTWARE\\Murchey\\EndfieldIME", registry.QUERY_VALUE|flags)
+	if e != nil {
+		return "", e
+	}
+	defer k.Close()
+	v, _, e := k.GetStringValue(name)
+	if e != nil {
+		return "", e
+	}
+	if !filepath.IsAbs(v) {
+		return "", errors.New("终末地目录无效")
+	}
+	return v, nil
+}
+func installation() (string, error) {
+	base, err := value(registry.LOCAL_MACHINE, "WeaselRoot", registry.WOW64_32KEY)
+	if errors.Is(err, registry.ErrNotExist) {
+		return value(registry.LOCAL_MACHINE, "WeaselRoot", registry.WOW64_64KEY)
+	}
+	return base, err
+}
+func detect() (rime, error) {
+	base, err := installation()
+	if err != nil {
+		return rime{}, errors.New("请先安装终末地输入法")
+	}
+	dir, err := value(registry.CURRENT_USER, "RimeUserDir", 0)
+	if err != nil {
+		return rime{}, err
+	}
+	exe := filepath.Join(base, "WeaselDeployer.exe")
+	for _, path := range []string{exe, filepath.Join(dir, "build", "wanxiang.schema.yaml"), filepath.Join(dir, "build", "wanxiang.table.bin")} {
+		if _, err = os.Stat(path); err != nil {
+			return rime{}, errors.New("未找到已部署的万象 Base，请运行安装入口")
+		}
+	}
+	meta, err := os.ReadFile(filepath.Join(dir, "installation.yaml"))
+	if err != nil {
+		return rime{}, err
+	}
+	match := regexp.MustCompile("(?m)^installation_id:[ \\t]*\"?([a-zA-Z0-9_-]+)\"?[ \\t]*\\r?$").FindSubmatch(meta)
+	if match == nil {
+		return rime{}, errors.New("无法识别终末地设备目录")
+	}
+	return rime{exe, dir, filepath.Join(dir, "sync", string(match[1]), "wanxiang.userdb.txt")}, nil
+}
+func (d rime) run(action, arg string) error {
+	c := exec.Command(d.exe, "/dict", action, arg)
+	c.Dir = filepath.Dir(d.exe)
+	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	if err := c.Run(); err != nil {
+		return fmt.Errorf("词典工具 %s 失败：%w", action, err)
+	}
+	return nil
+}
+func (d rime) backup() ([]byte, error) {
+	// 仅确认为不存在才走新设备恢复。锁冲突、权限错误等绝不能当成空词库。
+	if _, err := os.Stat(filepath.Join(d.profile, "wanxiang.userdb")); errors.Is(err, os.ErrNotExist) {
+		return nil, errNewDevice
+	} else if err != nil {
+		return nil, err
+	}
+	old, _ := os.Stat(d.path)
+	if err := d.run("backup", "wanxiang"); err != nil {
+		return nil, err
+	}
+	info, err := os.Stat(d.path)
+	if err != nil || info.Size() > 8<<20 || (old != nil && old.ModTime().Equal(info.ModTime())) {
+		return nil, errors.New("未找到新快照，请检查默认 sync 目录")
+	}
+	return os.ReadFile(d.path)
+}
+func (d rime) merge(data []byte) error {
+	if !validDict(data) {
+		return errData
+	}
+	dir, err := os.MkdirTemp(d.profile, "import-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(dir)
+	p := filepath.Join(dir, "wanxiang.userdb.txt")
+	defer os.Remove(p)
+	if err = os.WriteFile(p, data, 0600); err != nil {
+		return err
+	}
+	return d.run("restore", p)
+}
+func ready(manual bool) bool {
+	snap, e := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if e != nil {
+		return false
+	}
+	defer windows.CloseHandle(snap)
+	var pe windows.ProcessEntry32
+	pe.Size = uint32(unsafe.Sizeof(pe))
+	ok := false
+	for err := windows.Process32First(snap, &pe); err == nil; err = windows.Process32Next(snap, &pe) {
+		switch strings.ToLower(windows.UTF16ToString(pe.ExeFile[:])) {
+		case "weaseldeployer.exe":
+			return false
+		case "endfieldimeserver.exe":
+			ok = true
+		}
+	}
+	if !ok || manual {
+		return ok
+	}
+	var info = [2]uint32{8, 0}
+	v, _, _ := windows.NewLazySystemDLL("user32.dll").NewProc("GetLastInputInfo").Call(uintptr(unsafe.Pointer(&info[0])))
+	now, _, _ := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetTickCount").Call()
+	return v != 0 && uint32(now)-info[1] >= 60000
+}
