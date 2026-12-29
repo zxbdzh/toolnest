@@ -72,6 +72,9 @@ func (controller *Controller) dialogs(context *native.Context) {
 			controller.onboardingDialog(context)
 		case "close":
 			controller.closeDialog(context)
+		case "ime-startup", "ime-pause", "ime-install":
+			panel.Width(min(460, width-32))
+			controller.inputDialog(context, kind)
 		default:
 			controller.confirmDialog(context, kind)
 		}

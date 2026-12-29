@@ -76,6 +76,7 @@ type Controller struct {
 	systemDark         bool
 	pageScrolls        map[string]*native.ScrollState
 	tableWidths        map[string]*float32
+	input              inputPanel
 }
 
 // New 创建可嵌入主代理窗口的界面。actions.View 必须提供线程安全的只读副本。
@@ -232,6 +233,7 @@ drained:
 func (controller *Controller) render(context *native.Context) {
 	ensureMisans()
 	controller.synchronize()
+	controller.syncInputPanel()
 	controller.shortcuts(context)
 	context.After(250 * time.Millisecond)
 	controller.systemDark = context.Theme().Dark
@@ -258,6 +260,8 @@ func (controller *Controller) render(context *native.Context) {
 						controller.updatesPage(context)
 					case "desktop":
 						controller.desktopPage(context)
+					case "ime":
+						controller.inputPage(context)
 					default:
 						switch controller.tab {
 						case 0:
@@ -346,6 +350,8 @@ func (controller *Controller) pageTitle() string {
 		return "概览"
 	case "desktop":
 		return "桌面切换"
+	case "ime":
+		return "输入法同步"
 	}
 	return []string{"PATH 保护", "快照", "自动备份", "活动记录"}[min(max(controller.tab, 0), 3)]
 }

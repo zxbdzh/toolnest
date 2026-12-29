@@ -61,8 +61,9 @@ func (controller *Controller) sidebar(context *native.Context, width float32) {
 		} {
 			add(item)
 		}
-		sectionLabel(context, "桌面切换工具")
+		sectionLabel(context, "桌面工具")
 		add(navEntry{"桌面切换", "desktop", 0, desktopIcon})
+		add(navEntry{"输入法同步", "ime", 0, imeIcon})
 		native.Row(context).Height(1).Margin(6, 8).Background(theme.Border)
 		settings := navigationItem(context, "应用设置", settingsIcon, controller.page == "settings").Tooltip("应用设置 · Ctrl+,")
 		items = append(items, settings)
@@ -149,7 +150,7 @@ func (controller *Controller) shortcuts(context *native.Context) {
 	if controller.modal != "" {
 		return
 	}
-	for index := range 6 {
+	for index := range 7 {
 		context.OnShortcut(native.Cmd, native.Key1+native.Key(index), func() {
 			controller.page, controller.tab = "path", index-1
 			if index == 0 {
@@ -158,10 +159,17 @@ func (controller *Controller) shortcuts(context *native.Context) {
 			if index == 5 {
 				controller.page, controller.tab = "desktop", 0
 			}
+			if index == 6 {
+				controller.page, controller.tab = "ime", 0
+			}
 		})
 	}
 	context.OnShortcut(native.Cmd, native.KeyComma, controller.ShowSettings)
 	context.OnShortcut(native.Cmd, native.KeyR, func() {
+		if controller.page == "ime" {
+			controller.inputAction("refresh")
+			return
+		}
 		controller.launch("读取 PATH", controller.actions.Refresh)
 	})
 }
