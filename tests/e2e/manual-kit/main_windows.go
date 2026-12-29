@@ -31,6 +31,7 @@ import (
 	"toolnest/internal/app"
 	_ "toolnest/internal/brand"
 	"toolnest/internal/core"
+	"toolnest/internal/platform/browser"
 	"toolnest/internal/platform/lifecycle"
 	"toolnest/tests/e2e/lab"
 )
@@ -279,7 +280,7 @@ func initializeData(paths locations) error {
 	}
 	settings := app.Settings{Theme: "light", CloseBehavior: "ask", StartInTray: true, OnboardingDone: false,
 		SnapshotDir: filepath.Join(paths.data, "snapshots"), ScheduleMode: "interval", IntervalHours: 6, DailyHour: 9,
-		ProxyMode: "direct", AutoCheck: false, AutoDownload: false}
+		Browser: browser.Default(), ProxyMode: "direct", AutoCheck: false, AutoDownload: false}
 	// 预置设置会让应用跳过首次初始化，因此必须先创建对应空目录；已有配置则不重建失效目录。
 	if err := (core.Store{Directory: settings.SnapshotDir}).Ensure(); err != nil {
 		return err

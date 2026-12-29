@@ -11,6 +11,7 @@ import (
 
 	"toolnest/internal/app"
 	"toolnest/internal/core"
+	"toolnest/internal/platform/browser"
 )
 
 type emptyRegistry struct{}
@@ -40,6 +41,9 @@ func TestManualFreshSetupIsHealthyBeforeFirstBackup(t *testing.T) {
 	view := controller.View()
 	if view.Error != "" {
 		t.Fatalf("fresh kit would reject updated startup confirmation: %s", view.Error)
+	}
+	if view.Settings.Browser != browser.Default() {
+		t.Fatal("fresh kit must start with browser visibility disabled and valid defaults")
 	}
 	if len(view.Snapshots) != 0 {
 		t.Fatal("first launch must not invent a backup")
