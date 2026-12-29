@@ -41,13 +41,9 @@ func TestStandardToken(t *testing.T) {
 
 // 真正启动同一测试程序的无窗口子进程，确认权限和账户，不打开用户界面。
 func TestStandardProcess(t *testing.T) {
-	// 会话 0 是 Windows 服务隔离区，不是用户登录桌面。禁止在其中启动桌面程序。
-	var session uint32
-	if err := windows.ProcessIdToSessionId(windows.GetCurrentProcessId(), &session); err != nil {
-		t.Fatal(err)
-	}
-	if session == 0 {
-		t.Skip("session 0 has no interactive user desktop; token checks run in TestStandardToken")
+	// 桌面进程验收由登录会话显式启用。无桌面构建仍执行 TestStandardToken 和启动分支回归。
+	if os.Getenv("TOOLNEST_TEST_STANDARD_DESKTOP") != "1" {
+		t.Skip("set TOOLNEST_TEST_STANDARD_DESKTOP=1 in a signed-in desktop session")
 	}
 	if want := os.Getenv("TOOLNEST_TEST_STANDARD_SID"); want != "" {
 		account, err := lifecycle.CurrentAccount()
