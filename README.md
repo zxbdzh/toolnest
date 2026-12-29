@@ -8,7 +8,7 @@
 
 ## 下载与安装
 
-从 [GitHub Releases](https://github.com/zxbdzh/toolnest/releases/latest) 下载 `ToolNest-Setup-0.0.12-windows-amd64.exe`，支持 Windows 11 x64。
+从 [GitHub Releases](https://github.com/zxbdzh/toolnest/releases/latest) 下载 `ToolNest-Setup-0.0.13-windows-amd64.exe`，支持 Windows 11 x64。
 
 安装前正常退出旧版 ToolNest，包括托盘；覆盖安装保留原配置、快照、自动备份计划和执行记录，无需先卸载。安装完成后，从桌面或开始菜单打开 ToolNest。安装器不修改 PATH，不自动启用自启或备份计划，也不会自动打开软件；卸载保留快照、设置和执行记录。
 
@@ -125,7 +125,7 @@ pwsh -File .\scripts\build.ps1 -Task format -Go '<Go 1.27.4 的 go.exe>'
 - [系统设置式界面与清晰蓝配色](docs/adr/0007-system-settings-interface.md)。
 - [Magpie 与 MyGo 的安装更新调研](docs/research/installation-and-updates.md)。
 - [安装与发布](packaging/README.md)：测试签名、Authenticode、发布门禁与数据保留。
-- [发布说明](docs/releases/0.0.12.md)。
+- [发布说明](docs/releases/0.0.13.md)。
 - [第三方许可](THIRD_PARTY_NOTICES.md)。
 
 当前版本面向 Windows 11 x64，采用应用内磨砂、清晰的内容层次和跟随系统的明暗主题；具备软件内部备份计划、托盘与关闭记忆、安装包和自动更新，网络使用工具箱公共代理配置。安装、代理下载与跨版本更新均属于验收范围。
