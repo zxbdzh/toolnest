@@ -13,7 +13,7 @@
 ## main/UI 接线顺序（本次未改 main）
 
 1. **最早处理根包受限 helper 入口**：调用主线程提供的 `HandleHelper`（具体签名以根包为准）；已处理则返回。helper 不进入 UI、单实例和调度器。未知/不合法 helper 参数应由 main 拒绝，不能当普通 UI 启动。
-2. 正常入口调用 `RequireUnelevated()`。如果被管理员身份启动，返回清楚错误，不创建管理员 UI、不代替用户提权或任意降权重启。
+2. 正常入口调用 `RequireUnelevated()`。管理员启动时仅允许手动及自启入口用自身受限权限重启同一程序一次。子进程再次验证权限，不创建管理员 UI，不借用其他账户；诊断、更新助手及更新启动确认不转交。
 3. 建立 `UIQueue` 与 `Controller`，Hooks 闭包可以捕获尚未创建的窗口，但必须等 UI ready 才执行。获取 `AcquireInstance` 后只有主实例才能创建调度器、窗口；`secondary == true` 直接返回；任何 error 也必须返回，**不能失败后继续启动第二实例**。
 4. `App.OnReady` 中创建窗口、绑定 Hooks，运行 `Controller.Start`，再 `queue.Ready()`。UI 决定初次可见性，避免启动先闪现后隐藏。手动启动始终显窗；自启只在用户勾选 startInTray 且验证托盘存在时隐藏。
 5. 主窗口关闭询问/记住/取消由 UI 实现；选择隐藏时调用 `Controller.Hide()`，不要直接 `window.Hide()`。退出调用应用忙碌协调器，安全完成关键写入后退出。不从托盘直接强杀进程。

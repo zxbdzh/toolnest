@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -43,6 +44,8 @@ func CurrentAccount() (Account, error) {
 	return a, nil
 }
 
+var ErrElevated = errors.New("ToolNest 仍以管理员权限运行。请在程序和快捷方式的属性中取消「以管理员身份运行」后再打开。")
+
 // RequireUnelevated is a startup guard, not an elevation launcher. Call before constructing UI.
 func RequireUnelevated() error {
 	token, err := windows.OpenCurrentProcessToken()
@@ -50,8 +53,17 @@ func RequireUnelevated() error {
 		return err
 	}
 	defer token.Close()
-	if token.IsElevated() {
-		return errors.New("ToolNest 主 UI 必须以普通权限启动；请从普通桌面重新打开")
+	return CheckStandardToken(token)
+}
+
+// CheckStandardToken 查询失败也必须停止；Token.IsElevated 在查询失败时会返回 false。
+func CheckStandardToken(token windows.Token) error {
+	var elevated, size uint32
+	if err := windows.GetTokenInformation(token, windows.TokenElevation, (*byte)(unsafe.Pointer(&elevated)), 4, &size); err != nil {
+		return err
+	}
+	if elevated != 0 {
+		return ErrElevated
 	}
 	return nil
 }

@@ -71,7 +71,13 @@ func Run(arguments []string, stdout, stderr io.Writer) int {
 	}
 	env, err := resolveEnvironment(flags)
 	if err == nil && !flags.testing() {
-		err = lifecycle.RequireUnelevated()
+		var handedOff bool
+		handedOff, err = startupPrivilege(flags, lifecycle.RequireUnelevated(), func() error {
+			return restartStandard(flags)
+		})
+		if handedOff {
+			return 0
+		}
 	}
 	if err != nil {
 		return startupFailure(flags, stderr, err)
@@ -90,6 +96,17 @@ func Run(arguments []string, stdout, stderr io.Writer) int {
 		return startupFailure(flags, stderr, err)
 	}
 	return 0
+}
+
+func startupPrivilege(flags options, guard error, restart func() error) (bool, error) {
+	// 只允许普通桌面入口重试。诊断、更新助手及新版确认仍由原进程负责。
+	if !errors.Is(guard, lifecycle.ErrElevated) || flags.standardRestart || flags.diagnostics || flags.testing() || flags.helperFile != "" || flags.confirmToken != "" {
+		return false, guard
+	}
+	if err := restart(); err != nil {
+		return false, fmt.Errorf("无法以普通权限重新打开 ToolNest。请检查程序和快捷方式是否勾选了「以管理员身份运行」：%w", err)
+	}
+	return true, nil
 }
 
 func resolveEnvironment(flags options) (environment, error) {

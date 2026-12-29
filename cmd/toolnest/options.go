@@ -15,6 +15,7 @@ type options struct {
 	legacyExecutables                                   paths
 	autostart, resumeTray, version, buildInfo           bool
 	diagnostics, smoke                                  bool
+	standardRestart                                     bool
 }
 
 type paths []string
@@ -38,6 +39,7 @@ func parseOptions(arguments []string, output io.Writer) (options, error) {
 	flags.StringVar(&result.testKeyFile, "test-update-key-file", "", "仅隔离测试使用的 base64 Ed25519 公钥文件")
 	flags.Var(&result.legacyExecutables, "legacy-executable", "明确已知的旧版可执行文件归属依据，可重复；不自动停用")
 	flags.BoolVar(&result.autostart, "autostart", false, "由本应用的当前用户自启入口启动")
+	flags.BoolVar(&result.standardRestart, "toolnest-standard-restart", false, "内部普通权限重启标记")
 	flags.BoolVar(&result.resumeTray, "resume-tray", false, "更新后恢复已隐藏窗口，仅配合启动确认令牌")
 	flags.BoolVar(&result.version, "version", false, "输出构建版本，不初始化桌面或数据")
 	flags.BoolVar(&result.buildInfo, "toolnest-build-info", false, "输出安装器所需的只读构建标识")
