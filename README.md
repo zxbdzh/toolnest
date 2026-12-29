@@ -8,7 +8,7 @@
 
 ## 下载与安装
 
-从 [GitHub Releases](https://github.com/zxbdzh/toolnest/releases/latest) 下载 `ToolNest-Setup-0.0.7-windows-amd64.exe`，支持 Windows 11 x64。
+从 [GitHub Releases](https://github.com/zxbdzh/toolnest/releases/latest) 下载 `ToolNest-Setup-0.0.8-windows-amd64.exe`，支持 Windows 11 x64。
 
 安装前正常退出旧版 ToolNest，包括托盘；覆盖安装保留原配置、快照、自动备份计划和执行记录，无需先卸载。安装完成后，从桌面或开始菜单打开 ToolNest。安装器不修改 PATH，不自动启用自启或备份计划，也不会自动打开软件；卸载保留快照、设置和执行记录。
 
@@ -41,6 +41,14 @@
 - 软件自绘顶栏，保留拖动、最大化、边缘缩放与关闭确认。
 - 内置 MiSans，提供三档字号；减少透明度时，磨砂区域改用实色背景。
 - 「桌面切换」默认关闭。启用后，在屏幕顶部 8 像素内向上滚动切到上一个虚拟桌面，向下滚动切到下一个。顶部提示线可以单独关闭。
+
+### 输入法同步（预览）
+
+按 `Ctrl+7` 进入「输入法同步」，按需安装终末地与万象 Base 全拼。无需登录即可安装，不会更改 Windows 默认输入法。组件下载支持断点续传和低速换源。输入法安装器未签名，运行前会校验文件，并由 Windows 请求管理员确认。
+
+已有受支持的独立版时，**不要先卸载**。在原用户账户中填写专用私有仓库的数字 ID，验证、备份并确认接管后，再检查最近同步结果。隐藏到托盘后继续同步，完全退出 ToolNest 后停止。个人词库不进入 PATH 快照或 ToolNest 的公开仓库。
+
+本版暂未开放新建 GitHub 同步连接及万象自动更新。旧授权失效时先在独立版中重新授权。[详细说明](docs/specs/input-sync.md)。
 
 ## 常见问题
 
@@ -101,7 +109,7 @@ pwsh -File .\scripts\build.ps1 -Task format -Go '<Go 1.27.4 的 go.exe>'
 - [系统设置式界面与清晰蓝配色](docs/adr/0007-system-settings-interface.md)。
 - [Magpie 与 MyGo 的安装更新调研](docs/research/installation-and-updates.md)。
 - [安装与发布](packaging/README.md)：测试签名、Authenticode、发布门禁与数据保留。
-- [发布说明](docs/releases/0.0.7.md)。
+- [发布说明](docs/releases/0.0.8.md)。
 - [第三方许可](THIRD_PARTY_NOTICES.md)。
 
 当前版本面向 Windows 11 x64，采用应用内磨砂、清晰的内容层次和跟随系统的明暗主题；具备软件内部备份计划、托盘与关闭记忆、安装包和自动更新，网络使用工具箱公共代理配置。安装、代理下载与跨版本更新均属于验收范围。
