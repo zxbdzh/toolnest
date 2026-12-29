@@ -60,12 +60,41 @@ func value(key registry.Key, name string, flags uint32) (string, error) {
 	return v, nil
 }
 func installation() (string, error) {
-	base, err := value(registry.LOCAL_MACHINE, "WeaselRoot", registry.WOW64_32KEY)
-	if errors.Is(err, registry.ErrNotExist) {
-		return value(registry.LOCAL_MACHINE, "WeaselRoot", registry.WOW64_64KEY)
-	}
-	return base, err
+	return resolveInstallation(func(view uint32) (string, error) {
+		return value(registry.LOCAL_MACHINE, "WeaselRoot", view)
+	})
 }
+
+func resolveInstallation(lookup func(uint32) (string, error)) (string, error) {
+	// 卸载后可能只剩登记项。仅在明确缺文件时尝试另一视图；拒绝访问不能触发重装。
+	for _, view := range []uint32{registry.WOW64_32KEY, registry.WOW64_64KEY} {
+		base, err := lookup(view)
+		if errors.Is(err, registry.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		for _, name := range []string{"WeaselDeployer.exe", "EndfieldIMEServer.exe"} {
+			var info os.FileInfo
+			info, err = os.Lstat(filepath.Join(base, name))
+			if errors.Is(err, os.ErrNotExist) {
+				break
+			}
+			if err != nil {
+				return "", err
+			}
+			if !info.Mode().IsRegular() || info.Size() == 0 {
+				return "", fmt.Errorf("终末地程序文件异常：%s", name)
+			}
+		}
+		if err == nil {
+			return base, nil
+		}
+	}
+	return "", registry.ErrNotExist
+}
+
 func detect() (rime, error) {
 	base, err := installation()
 	if err != nil {
@@ -76,7 +105,7 @@ func detect() (rime, error) {
 		return rime{}, err
 	}
 	exe := filepath.Join(base, "WeaselDeployer.exe")
-	for _, path := range []string{exe, filepath.Join(dir, "build", "wanxiang.schema.yaml"), filepath.Join(dir, "build", "wanxiang.table.bin")} {
+	for _, path := range []string{filepath.Join(dir, "build", "wanxiang.schema.yaml"), filepath.Join(dir, "build", "wanxiang.table.bin")} {
 		if _, err = os.Stat(path); err != nil {
 			return rime{}, errors.New("未找到已部署的万象 Base，请运行安装入口")
 		}
