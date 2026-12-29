@@ -70,6 +70,7 @@ func (actions *testActions) CancelDownload()                       { actions.dlC
 func (actions *testActions) OpenUpdateSource()                     {}
 func (actions *testActions) CheckUpdate()                          {}
 func (actions *testActions) DownloadUpdate()                       {}
+func (actions *testActions) RestoreBrowsers()                      { actions.state.Browser.Hidden = 0 }
 func (actions *testActions) RestartUpdate()                        { actions.restarts++ }
 func (actions *testActions) RetryUpdate()                          { actions.updateRetries++ }
 func (actions *testActions) CancelExit()                           { actions.exitCancels++; actions.state.PendingExit = "" }

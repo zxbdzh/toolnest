@@ -210,7 +210,7 @@ func (controller *Controller) generalSettings(context *native.Context) {
 	})
 	settingsGroup(context, "快捷键", keyboardIcon, func() {
 		for _, shortcut := range []struct{ action, detail, keys string }{
-			{"切换页面", "概览、PATH 保护、快照、自动备份、活动记录、桌面切换", "Ctrl+1–6"},
+			{"切换页面", "概览、PATH 保护、快照、自动备份、活动记录、桌面切换、输入法同步、浏览器显隐", "Ctrl+1–8"},
 			{"打开设置", "", "Ctrl+,"},
 			{"重新读取", "", "Ctrl+R"},
 		} {

@@ -16,6 +16,7 @@ import (
 	"toolnest/internal/core"
 	"toolnest/internal/ime"
 	"toolnest/internal/network"
+	"toolnest/internal/platform/browser"
 	"toolnest/internal/platform/desktopwheel"
 	"toolnest/internal/update"
 )
@@ -35,6 +36,8 @@ type Hooks struct {
 	UndoLegacy      func(string) error
 	LegacyEntries   func() []LegacyEntry
 	RestartUpdate   func() error
+	Browser         browser.Service
+	ConfirmRestore  func(count int, action string) (bool, error)
 }
 
 type Options struct {
@@ -214,6 +217,9 @@ func (controller *Controller) InputTool() *ime.Service { return controller.input
 func (controller *Controller) View() View {
 	controller.mu.RLock()
 	result := controller.view
+	if b := controller.hooks.Browser; b != nil {
+		result.Browser = b.Status()
+	}
 	if hook := controller.desktopHook; hook != nil {
 		result.DesktopSwitchLoop = hook.LoopAvailable()
 	}

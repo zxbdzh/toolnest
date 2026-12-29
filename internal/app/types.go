@@ -1,5 +1,7 @@
 package app
 
+import "toolnest/internal/platform/browser"
+
 // View 是原生界面的只读数据副本；后台写入不能直接修改绘制中的状态。
 type View struct {
 	Version             string
@@ -22,6 +24,7 @@ type View struct {
 	Result              OperationResult
 	Problems            []Problem
 	Isolated            bool
+	Browser             browser.Status
 	DesktopSwitchError  string
 	DesktopSwitchLoop   bool
 }
@@ -80,6 +83,7 @@ type Settings struct {
 	AutoCheck, AutoDownload                           bool
 	DesktopSwitch                                     bool
 	DesktopSwitchHint                                 bool
+	Browser                                           browser.Config
 }
 
 type Update struct {
@@ -111,6 +115,7 @@ type Actions interface {
 	CheckUpdate()
 	DownloadUpdate()
 	RestartUpdate()
+	RestoreBrowsers()
 	TestProxy(settings Settings)
 	Copy(text string)
 	ChooseDirectory() (string, error)

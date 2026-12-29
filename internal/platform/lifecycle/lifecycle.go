@@ -38,14 +38,15 @@ func ParseLaunch(args []string) Launch {
 // RequestExit asks the application's busy-operation coordinator to quit; it must not force-kill work.
 // BackupNow must enqueue work, not execute a blocking backup on the UI thread.
 type Hooks struct {
-	Post         func(func())
-	ShowMain     func()
-	HideMain     func()
-	OpenSettings func()
-	BackupNow    func()
-	RequestExit  func()
-	ReportError  func(error)
-	OpenUpdates  func()
+	Post            func(func())
+	ShowMain        func()
+	HideMain        func()
+	OpenSettings    func()
+	BackupNow       func()
+	RestoreBrowsers func()
+	RequestExit     func()
+	ReportError     func(error)
+	OpenUpdates     func()
 }
 
 type TrayAction uint8
@@ -56,6 +57,7 @@ const (
 	SettingsAction
 	ExitAction
 	UpdateAction
+	RestoreBrowsersAction
 )
 
 // Tray must positively verify native availability; construction alone is not sufficient.
@@ -157,6 +159,10 @@ func (c *Controller) HandleAction(action TrayAction) {
 		switch action {
 		case ShowAction:
 			c.hooks.ShowMain()
+		case RestoreBrowsersAction:
+			if c.hooks.RestoreBrowsers != nil {
+				c.hooks.RestoreBrowsers()
+			}
 		case BackupAction:
 			c.hooks.BackupNow()
 		case SettingsAction:

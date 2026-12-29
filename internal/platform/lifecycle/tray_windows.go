@@ -15,6 +15,8 @@ type myGoTray struct {
 	native            *mygo.Tray
 	status            *mygo.MenuItem
 	updates           *mygo.MenuItem
+	browsers          *mygo.MenuItem
+	hiddenCount       int
 	updateState       string
 	normal, errorIcon []byte
 	closed            bool
@@ -35,12 +37,14 @@ func NewMyGoTrayFactory(opts MyGoTrayOptions) TrayFactory {
 		}
 		status := &mygo.MenuItem{ID: "status", Label: "ToolNest 正在运行", Disabled: true}
 		updates := item("updates", "版本与更新", UpdateAction)
-		menu := mygo.NewMenu([]*mygo.MenuItem{status, mygo.Separator(), item("show", "显示主窗口", ShowAction), item("backup", "立即备份", BackupAction), item("settings", "设置", SettingsAction), updates, mygo.Separator(), item("exit", "退出 ToolNest", ExitAction)})
+		browsers := item("restore-browsers", "恢复浏览器", RestoreBrowsersAction)
+		browsers.Disabled = true
+		menu := mygo.NewMenu([]*mygo.MenuItem{status, mygo.Separator(), item("show", "显示主窗口", ShowAction), browsers, item("backup", "立即备份", BackupAction), item("settings", "设置", SettingsAction), updates, mygo.Separator(), item("exit", "退出 ToolNest", ExitAction)})
 		native, err := mygo.NewTray(mygo.TrayOptions{ID: "toolnest.main", Icon: opts.NormalPNG, ToolTip: "ToolNest 正在运行", Menu: menu})
 		if err != nil {
 			return nil, err
 		}
-		t := &myGoTray{native: native, status: status, updates: updates, normal: append([]byte(nil), opts.NormalPNG...), errorIcon: append([]byte(nil), opts.ErrorPNG...)}
+		t := &myGoTray{native: native, browsers: browsers, status: status, updates: updates, normal: append([]byte(nil), opts.NormalPNG...), errorIcon: append([]byte(nil), opts.ErrorPNG...)}
 		// 固定版本 NewTray 会忽略 Shell_NotifyIcon 的失败；Bounds 才会查询系统实际图标。
 		if !t.Available() {
 			native.Destroy()
@@ -84,6 +88,18 @@ func (t *myGoTray) Close() {
 	}
 }
 
+func (t *myGoTray) SetHiddenBrowsers(n int) {
+	if t.closed || n == t.hiddenCount {
+		return
+	}
+	t.hiddenCount = n
+	label := "恢复浏览器"
+	if n > 0 {
+		label = fmt.Sprintf("恢复浏览器（%d）", n)
+	}
+	t.browsers.SetLabel(label)
+	t.browsers.SetEnabled(n > 0)
+}
 func (t *myGoTray) SetUpdateState(state string) {
 	if t.closed || state == t.updateState {
 		return

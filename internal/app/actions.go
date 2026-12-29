@@ -15,7 +15,11 @@ import (
 
 func (controller *Controller) SaveSettings(settings Settings) {
 	controller.run("保存设置", func(ctx context.Context) (string, string, error) {
-		return "", "", controller.saveSettings(ctx, settings)
+		err := controller.saveSettings(ctx, settings)
+		if errors.Is(err, errRestoreCancelled) {
+			return "cancelled", "", nil
+		}
+		return "", "", err
 	})
 }
 
@@ -30,6 +34,14 @@ func (controller *Controller) saveSettings(ctx context.Context, settings Setting
 	controller.mu.RLock()
 	previous := controller.config
 	controller.mu.RUnlock()
+	committed := false
+	if settings.Browser != previous.Settings.Browser {
+		finish, err := controller.prepareBrowser(settings.Browser, "停用浏览器显隐")
+		if err != nil {
+			return err
+		}
+		defer func() { finish(committed) }()
+	}
 	proxyChanged := settings.ProxyMode != previous.Settings.ProxyMode || settings.ProxyURL != previous.Settings.ProxyURL || settings.ProxyUsername != previous.Settings.ProxyUsername || settings.ProxyPassword != ""
 	if proxyChanged {
 		release, err := controller.Updater().HoldNetworkPolicy()
@@ -123,6 +135,7 @@ func (controller *Controller) saveSettings(ctx context.Context, settings Setting
 	}
 	controller.mu.Lock()
 	controller.config = next
+	committed = true
 	controller.view.SettingsRevision++
 	if controller.updateConfig.Network == nil && controller.network != nil {
 		controller.updateConfig.Network = controller.network
@@ -528,13 +541,28 @@ func (controller *Controller) completeExit(generation uint64) bool {
 	next := controller.config
 	next.Schedule.Stop()
 	controller.mu.Unlock()
-	err = saveConfig(controller.root, next)
+	stop := next.Settings.Browser
+	stop.Enabled = false
+	action := "退出 ToolNest"
+	if intent == "restart" {
+		action = "重启更新"
+	}
+	finish, err := controller.prepareBrowser(stop, action)
+	if err == nil {
+		err = saveConfig(controller.root, next)
+	}
 	if err == nil && intent == "restart" {
 		err = controller.hooks.RestartUpdate()
 	}
+	if finish != nil {
+		finish(err == nil)
+	}
 	if err != nil {
 		controller.mu.Lock()
-		controller.view.PendingExit, controller.view.Error = "", err.Error()
+		controller.view.PendingExit = ""
+		if !errors.Is(err, errRestoreCancelled) {
+			controller.view.Error = err.Error()
+		}
 		controller.view.ExitCommitting = false
 		controller.mu.Unlock()
 		return true

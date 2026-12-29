@@ -374,7 +374,7 @@ func controllerFixture(t *testing.T) (*Controller, *[]string) {
 	t.Helper()
 	events := []string{}
 	add := func(s string) func() { return func() { events = append(events, s) } }
-	c, e := NewController(Hooks{Post: func(f func()) { f() }, ShowMain: add("show"), HideMain: add("hide"), OpenSettings: add("settings"), BackupNow: add("backup"), RequestExit: add("exit"), ReportError: func(error) { events = append(events, "error") }})
+	c, e := NewController(Hooks{Post: func(f func()) { f() }, ShowMain: add("show"), HideMain: add("hide"), OpenSettings: add("settings"), RestoreBrowsers: add("restore"), BackupNow: add("backup"), RequestExit: add("exit"), ReportError: func(error) { events = append(events, "error") }})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -409,10 +409,10 @@ func TestControllerActionsAndTrayLoss(t *testing.T) {
 		t.Fatal("autostart disturbed UI")
 	}
 	c.SecondLaunch(ManualLaunch)
-	for _, a := range []TrayAction{BackupAction, SettingsAction, ExitAction} {
+	for _, a := range []TrayAction{RestoreBrowsersAction, BackupAction, SettingsAction, ExitAction} {
 		c.HandleAction(a)
 	}
-	if !slices.Equal(*events, []string{"show", "backup", "show", "settings", "exit"}) {
+	if !slices.Equal(*events, []string{"show", "restore", "backup", "show", "settings", "exit"}) {
 		t.Fatal(*events)
 	}
 	c.SetStatus("backup failed", true)

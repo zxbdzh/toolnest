@@ -77,6 +77,8 @@ type Controller struct {
 	pageScrolls        map[string]*native.ScrollState
 	tableWidths        map[string]*float32
 	input              inputPanel
+	browserKey         string
+	browserBase        string
 }
 
 // New 创建可嵌入主代理窗口的界面。actions.View 必须提供线程安全的只读副本。
@@ -209,6 +211,10 @@ drained:
 	controller.draft.DesktopSwitch, controller.base.DesktopSwitch = controller.view.Settings.DesktopSwitch, controller.view.Settings.DesktopSwitch
 
 	controller.draft.DesktopSwitchHint, controller.base.DesktopSwitchHint = controller.view.Settings.DesktopSwitchHint, controller.view.Settings.DesktopSwitchHint
+	controller.draft.Browser, controller.base.Browser = controller.view.Settings.Browser, controller.view.Settings.Browser
+	if key := controller.view.Settings.Browser.Hotkey; key != controller.browserBase {
+		controller.browserKey, controller.browserBase = key, key
+	}
 	// 轮询不能冲掉未保存的草稿；仅无本地编辑或服务确认保存后才同步。
 	// 保存回执必须来自新的成功修订；托盘等无关错误不能挡住回执，密码保存失败也不能被误认成功。
 	if controller.submitted != nil && controller.pending == "" && controller.view.Busy == "" && controller.view.SettingsRevision > controller.submittedRevision && controller.view.Settings == persistedSettings(*controller.submitted) {
@@ -260,6 +266,8 @@ func (controller *Controller) render(context *native.Context) {
 						controller.updatesPage(context)
 					case "desktop":
 						controller.desktopPage(context)
+					case "browser":
+						controller.browserPage(context)
 					case "ime":
 						controller.inputPage(context)
 					default:
@@ -350,6 +358,8 @@ func (controller *Controller) pageTitle() string {
 		return "概览"
 	case "desktop":
 		return "桌面切换"
+	case "browser":
+		return "浏览器显隐"
 	case "ime":
 		return "输入法同步"
 	}

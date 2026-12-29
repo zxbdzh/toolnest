@@ -24,6 +24,7 @@ import (
 	"toolnest/internal/ime"
 	"toolnest/internal/network"
 	"toolnest/internal/platform"
+	"toolnest/internal/platform/browser"
 	"toolnest/internal/platform/lifecycle"
 	"toolnest/internal/ui"
 	"toolnest/internal/update"
@@ -205,6 +206,15 @@ func runDesktop(env environment, stdout, stderr io.Writer) error {
 		DisableLegacy: legacy.disable,
 		UndoLegacy:    legacy.undo,
 		RestartUpdate: desktop.restartUpdate,
+		ConfirmRestore: func(count int, action string) (bool, error) {
+			result, err := mygo.Dialog.Message(mygo.MessageOptions{
+				Type: mygo.MessageQuestion, Title: "浏览器显隐",
+				Message: fmt.Sprintf("还有 %d 个浏览器窗口已收起，恢复后%s？", count, action),
+				Detail:  "恢复后窗口会在原桌面显示，包括无痕窗口。取消则保持收起。",
+				Buttons: []string{"恢复并" + action, "取消"}, DefaultButton: 1, CancelButton: 1,
+			})
+			return result.Button == 0, err
+		},
 	}
 	vaultNamespace := "ToolNest"
 	if env.testing() {
@@ -265,6 +275,7 @@ func runDesktop(env environment, stdout, stderr io.Writer) error {
 	})
 	mygo.App.WhenReady(func() { desktop.ready(launch, stdout) })
 	err = mygo.App.Run()
+	desktop.controller.CloseBrowser()
 	desktop.stopOnce.Do(func() { close(desktop.stop) })
 	return err
 }
@@ -295,12 +306,16 @@ func (desktop *desktop) ready(launch lifecycle.Launch, stdout io.Writer) {
 		desktop.report(fmt.Errorf("应用图标未能设置: %w", err))
 	}
 	desktop.detachClose = desktop.view.AttachWindow(desktop.window)
+	if !desktop.env.testing() {
+		desktop.controller.StartBrowser(browser.New(desktop.controller.View().Settings.Browser))
+	}
 	desktop.window.OnShow(func() { desktop.hidden = false })
 	desktop.window.OnHide(func() { desktop.hidden = true })
 	controller, err := lifecycle.NewController(lifecycle.Hooks{Post: desktop.dispatch.post, ShowMain: desktop.show,
 		HideMain: func() { desktop.window.Hide() }, OpenSettings: func() { desktop.view.ShowSettings(); desktop.window.Invalidate() },
-		OpenUpdates: func() { desktop.view.ShowUpdates(); desktop.window.Invalidate() },
-		BackupNow:   desktop.controller.Backup, RequestExit: desktop.controller.Quit, ReportError: desktop.report})
+		OpenUpdates:     func() { desktop.view.ShowUpdates(); desktop.window.Invalidate() },
+		RestoreBrowsers: desktop.controller.RestoreBrowsers,
+		BackupNow:       desktop.controller.Backup, RequestExit: desktop.controller.Quit, ReportError: desktop.report})
 	if err != nil {
 		desktop.report(err)
 		desktop.show()
@@ -458,6 +473,9 @@ func (desktop *desktop) syncTray() {
 		return
 	}
 	view := desktop.controller.View()
+	if tray, ok := desktop.tray.(interface{ SetHiddenBrowsers(int) }); ok {
+		tray.SetHiddenBrowsers(view.Browser.Hidden)
+	}
 	if tray, ok := desktop.tray.(interface{ SetUpdateState(string) }); ok {
 		tray.SetUpdateState(view.Update.State)
 	}
@@ -478,6 +496,10 @@ func (desktop *desktop) syncTray() {
 		message = view.Busy
 	case view.Update.State == string(update.Ready):
 		message = "更新已就绪，等待安全重启"
+	case view.Browser.Error != "":
+		message = "浏览器显隐：" + view.Browser.Error
+	case view.Browser.Detail != "":
+		message = view.Browser.Detail
 	case view.Settings.ScheduleEnabled:
 		message += " · 下次备份 " + view.NextRun
 	}

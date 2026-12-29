@@ -27,6 +27,12 @@ func (controller *Controller) sidebar(context *native.Context, width float32) {
 	// 一块只包实际入口的玻璃卡：按工具分组，选中底在分组之间连续滑移。
 	card := glassSurface(native.Column(context.Key("sidebar")).Width(sidebarWidth(width)-24).
 		Margin(12).Gap(2).Padding(8).AlignSelf(native.Start), 22)
+	// 最小高度下收紧分组间距，保留全部导航按钮的点击高度。
+	_, height := context.Size()
+	compact := height < 570
+	if compact {
+		card.Gap(0)
+	}
 	card.Children(func() {
 		native.Row(context).Height(40).Gap(9).Padding(0, 8).Margin(0, 0, 6, 0).DragWindow().Children(func() {
 			native.Row(context).Width(28).Height(28).Radius(8).AlignItems(native.Center).Justify(native.Center).
@@ -64,6 +70,7 @@ func (controller *Controller) sidebar(context *native.Context, width float32) {
 		sectionLabel(context, "桌面工具")
 		add(navEntry{"桌面切换", "desktop", 0, desktopIcon})
 		add(navEntry{"输入法同步", "ime", 0, imeIcon})
+		add(navEntry{"浏览器显隐", "browser", 0, browserIcon})
 		native.Row(context).Height(1).Margin(6, 8).Background(theme.Border)
 		settings := navigationItem(context, "应用设置", settingsIcon, controller.page == "settings").Tooltip("应用设置 · Ctrl+,")
 		items = append(items, settings)
@@ -74,7 +81,9 @@ func (controller *Controller) sidebar(context *native.Context, width float32) {
 			active = len(items) - 1
 		}
 		add(navEntry{"关于与更新", "updates", 0, updateIcon})
-		native.Text(context, "v"+controller.view.Version).FontSize(detailSize(context)).TextColor(theme.TextMuted).Padding(6, 10, 2, 10).SingleLine()
+		if !compact {
+			native.Text(context, "v"+controller.view.Version).FontSize(detailSize(context)).TextColor(theme.TextMuted).Padding(6, 10, 2, 10).SingleLine()
+		}
 		// 一个连续滑移并按速度拉长的选中底承接页面切换：矩形取当前项的实际布局，子按钮只处理命中与文本。
 		card.Draw(func(painter *native.Painter, bounds native.Rect) {
 			target, visible := float32(0), float32(0)
@@ -93,8 +102,12 @@ func (controller *Controller) sidebar(context *native.Context, width float32) {
 }
 
 func sectionLabel(context *native.Context, label string) {
+	top := float32(10)
+	if _, h := context.Size(); h < 570 {
+		top = 4
+	}
 	native.Text(context, label).FontSize(detailSize(context)).FontWeight(500).TextColor(context.Theme().TextMuted).
-		Padding(10, 10, 4, 10)
+		Padding(top, 10, 4, 10)
 }
 
 func navigationItem(context *native.Context, label string, icon *native.SVG, selected bool) native.Element {
@@ -150,7 +163,7 @@ func (controller *Controller) shortcuts(context *native.Context) {
 	if controller.modal != "" {
 		return
 	}
-	for index := range 7 {
+	for index := range 8 {
 		context.OnShortcut(native.Cmd, native.Key1+native.Key(index), func() {
 			controller.page, controller.tab = "path", index-1
 			if index == 0 {
@@ -158,6 +171,9 @@ func (controller *Controller) shortcuts(context *native.Context) {
 			}
 			if index == 5 {
 				controller.page, controller.tab = "desktop", 0
+			}
+			if index == 7 {
+				controller.page, controller.tab = "browser", 0
 			}
 			if index == 6 {
 				controller.page, controller.tab = "ime", 0
@@ -177,4 +193,5 @@ func (controller *Controller) shortcuts(context *native.Context) {
 var homeIcon = native.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>`))
 var historyIcon = native.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7M12 7v5l3 2"/></svg>`))
 
+var browserIcon = native.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M6 6.5h.5M9 6.5h.5M9 14.5h6"/></svg>`))
 var desktopIcon = native.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>`))
