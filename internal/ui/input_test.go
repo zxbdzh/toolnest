@@ -95,6 +95,34 @@ func TestIMEPage(t *testing.T) {
 		t.Fatal("changed unrelated settings")
 	}
 }
+
+func TestIMEComponentControls(t *testing.T) {
+	c := New(fixture())
+	d := &demoInput{v: ime.View{Available: true, Installed: true, Wanxiang: true, CanUpdate: true}}
+	c.page, c.input.tool = "ime", d
+	tt := native.NewTester(c.render, 1000, 700)
+	tt.Advance(time.Second)
+	toggle, ok := tt.AccessByRole(native.RoleSwitch, "空闲时更新万象")
+	if !ok || !toggle.Disabled || !tt.HasText("验证组件") || tt.HasText("检查更新") {
+		t.Fatal("未验证的方案不能直接更新", tt.Texts())
+	}
+	d.v.Managed, d.v.Auto, d.v.Component = true, true, "18.4.3"
+	tt.Frame()
+	toggle, ok = tt.AccessByRole(native.RoleSwitch, "空闲时更新万象")
+	if !ok || toggle.Disabled || !toggle.Checked {
+		t.Fatal("已验证设备应沿用原有开关，不要求 GitHub 授权", toggle)
+	}
+	tt.ClickAt(toggle.Bounds.X+toggle.Bounds.W/2, toggle.Bounds.Y+toggle.Bounds.H/2)
+	if len(d.calls) != 1 || d.calls[0] != "auto-off" {
+		t.Fatal(d.calls)
+	}
+	d.v.Auto = false
+	tt.Frame()
+	if err := tt.Click("检查更新"); err != nil || len(d.calls) != 2 || d.calls[1] != "check" {
+		t.Fatal("关闭自动更新后仍可手动检查", err, d.calls)
+	}
+}
+
 func TestIMEViews(t *testing.T) {
 	dir := os.Getenv("TOOLNEST_IME_SHOTS")
 	if dir != "" {
@@ -120,7 +148,6 @@ func TestIMEViews(t *testing.T) {
 		case "handoff":
 			v.Legacy = true
 			v.Managed = false
-			v.CanUpdate = false
 			v.Auto = false
 		case "authorize":
 			v.Code = "TEST-ONLY"

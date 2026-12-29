@@ -160,12 +160,14 @@ func (c *Controller) inputPage(ctx *native.Context) {
 				preference(ctx, "终末地 "+v.ClientVersion, "升级需要管理员确认。", func() { action("升级客户端", "upgrade", false) })
 			}
 			if v.Managed || v.Wanxiang {
-				desc := "只更新经过签名验证的万象整包和模型，遇到手改冲突暂停。"
+				desc := "每天检查一次。只更新已验证的方案和模型，遇到本机修改会暂停。"
 				if !v.CanUpdate {
-					desc = "未配置签名兼容清单，不会自动下载新版。"
+					desc = "此版本不支持组件更新，不影响个人词库同步。"
+				} else if !v.Managed {
+					desc = "请先点击「验证组件」，确认本机方案和模型与官方版本一致。"
 				}
 				preference(ctx, "空闲时更新万象", desc, func() {
-					enabled := v.Auto && v.CanUpdate
+					enabled := v.Managed && v.Auto && v.CanUpdate
 					if native.Switch(ctx, &enabled).Label("空闲时更新万象").Disabled(busy || !v.Managed || !v.CanUpdate).Changed() {
 						if enabled {
 							c.inputAction("auto-on")
@@ -174,8 +176,8 @@ func (c *Controller) inputPage(ctx *native.Context) {
 						}
 					}
 				})
-				if v.CanUpdate {
-					preference(ctx, "兼容版本", "终末地程序升级需单独确认。", func() { action("检查更新", "check", false) })
+				if v.CanUpdate && v.Managed {
+					preference(ctx, "万象组件", "有兼容版本时更新方案和模型，升级终末地需单独确认。", func() { action("检查更新", "check", false) })
 				}
 			}
 		})
