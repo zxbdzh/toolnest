@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	_ "embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -19,8 +20,15 @@ import (
 	"toolnest/internal/core"
 )
 
-// 只在有正式配置时注入公开标识和验签公钥，不随程序编入某个用户的仓库。
-var GitHubClientID, GitHubAppID, GitHubSlug, ManifestURL, ManifestPublicKey string
+// GitHub App 用于个人同步，和不需登录的公共组件更新独立配置。
+var GitHubClientID, GitHubAppID, GitHubSlug string
+
+// 清单随主分支独立更新，信任根只能由已签名的软件更新替换。
+const manifestURL = "https://raw.githubusercontent.com/zxbdzh/toolnest/master/components/wanxiang.json"
+const manifestFallback = "https://api.github.com/repos/zxbdzh/toolnest/contents/components/wanxiang.json?ref=master"
+
+//go:embed catalog.pub
+var manifestPublicKey string
 
 func Production(root string) Config {
 	appID, _ := strconv.ParseInt(GitHubAppID, 10, 64)
@@ -28,7 +36,7 @@ func Production(root string) Config {
 	if regexp.MustCompile("^[a-z0-9-]+$").MatchString(GitHubSlug) {
 		appURL = "https://github.com/apps/" + GitHubSlug + "/installations/new"
 	}
-	return Config{Root: root, ClientID: GitHubClientID, AppID: appID, AppURL: appURL, Feed: ManifestURL, PublicKey: ManifestPublicKey}
+	return Config{Root: root, ClientID: GitHubClientID, AppID: appID, AppURL: appURL, Feed: manifestURL, PublicKey: strings.TrimSpace(manifestPublicKey)}
 }
 
 type Asset struct {
@@ -75,8 +83,8 @@ func (b Bundle) valid() bool {
 	return strings.HasPrefix(b.Installer.Path, "Murchey/EndfieldIME/releases/download/") && strings.HasSuffix(b.Installer.Path, "-windows-installer.exe") && strings.HasPrefix(b.Scheme.Path, "amzxyz/rime-wanxiang/releases/download/") && strings.HasSuffix(b.Scheme.Path, "/"+scheme) && strings.HasPrefix(b.Model.Path, "amzxyz/rime-wanxiang-data/releases/download/") && strings.HasSuffix(b.Model.Path, "/"+model)
 }
 
-// 签名覆盖原始载荷字节，避免依赖 JSON 字段排序和格式化。与软件更新密钥分开。
-func parseCatalog(data []byte, key string, prev Bundle) (Bundle, error) {
+// ParseCatalog 供签发工具和客户端共用。签名覆盖载荷原始字节，不依赖 JSON 字段排序。
+func ParseCatalog(data []byte, key string, prev Bundle) (Bundle, error) {
 	var env struct{ Payload, Signature []byte }
 	var b Bundle
 	pub, e := base64.StdEncoding.DecodeString(key)
@@ -90,37 +98,65 @@ func parseCatalog(data []byte, key string, prev Bundle) (Bundle, error) {
 	}
 	return b, nil
 }
+
+var errManifest = errors.New("万象兼容清单地址或内容不符合要求")
+
 func (s *Service) catalog(c *client) (Bundle, error) {
 	if !s.View().CanUpdate {
 		return Bundle{}, errors.New("兼容清单尚未配置，不会自动部署未知版本")
 	}
 	if !strings.HasPrefix(s.cfg.Feed, "https://") {
-		return Bundle{}, errData
+		return Bundle{}, errManifest
 	}
-	ctx, cancel := context.WithTimeout(c.ctx, 45*time.Second)
-	defer cancel()
-	req, e := http.NewRequestWithContext(ctx, "GET", s.cfg.Feed, nil)
-	if e != nil {
-		return Bundle{}, errData
+	data, err := readManifest(c, s.cfg.Feed)
+	// 仅在网络或 HTTP 失败时改走官方 API。签名错误不能换源掩盖。
+	if err != nil && !errors.Is(err, errManifest) && s.cfg.Feed == manifestURL && c.ctx.Err() == nil {
+		data, err = readManifest(c, manifestFallback)
 	}
-	resp, e := c.net.WithURLPolicy(func(u string) bool { return u == s.cfg.Feed || publicURL(u) }).Do(req)
-	if e != nil {
-		return Bundle{}, e
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return Bundle{}, fmt.Errorf("兼容清单 HTTP %d", resp.StatusCode)
-	}
-	data, e := io.ReadAll(io.LimitReader(resp.Body, 65537))
-	if e != nil || len(data) > 65536 {
-		return Bundle{}, errData
+	if err != nil {
+		return Bundle{}, err
 	}
 	prev := s.prefs.Pending
+	if prev.Sequence < s.prefs.Installed.Sequence {
+		prev = s.prefs.Installed
+	}
 	if prev.Sequence == 0 {
 		prev = initial
 	}
-	return parseCatalog(data, s.cfg.PublicKey, prev)
+	return ParseCatalog(data, s.cfg.PublicKey, prev)
 }
+
+func readManifest(c *client, endpoint string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(c.ctx, 20*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, errManifest
+	}
+	if endpoint == manifestFallback {
+		req.Header.Set("Accept", "application/vnd.github.raw+json")
+	}
+	resp, err := c.doExact(req)
+	if err != nil {
+		if c.ctx.Err() != nil {
+			return nil, c.ctx.Err()
+		}
+		return nil, errors.New("无法读取万象更新清单，请检查网络或代理设置")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("兼容清单 HTTP %d", resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 65537))
+	if err != nil {
+		return nil, errors.New("万象更新清单下载中断")
+	}
+	if len(data) > 65536 {
+		return nil, errManifest
+	}
+	return data, nil
+}
+
 func (s *Service) fetch(c *client, b Bundle, clientOnly bool) (string, error) {
 	if !b.valid() {
 		return "", errData

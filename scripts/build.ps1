@@ -55,7 +55,7 @@ if (!$env:GOMAXPROCS) { $env:GOMAXPROCS = '2' }
 Push-Location $Root
 try {
     # 只枚举明确的源码目录，常规构建不递归扫描依赖，也不启动真窗口验收。
-    $SourceDirectories = @('.', 'cmd/toolnest','internal/app','internal/core','internal/ime','internal/brand','internal/network','internal/update','internal/ui','internal/platform','internal/platform/lifecycle','packaging','packaging/runtime','packaging/maintenance','scripts/release','scripts/icons','tests/e2e','tests/e2e/lab','tests/e2e/runner','tests/e2e/desktop-runner','tests/e2e/manual-kit') | ForEach-Object { Join-Path $Root $_ }
+    $SourceDirectories = @('.', 'cmd/toolnest','internal/app','internal/core','internal/ime','internal/brand','internal/network','internal/update','internal/ui','internal/platform','internal/platform/lifecycle','packaging','packaging/runtime','packaging/maintenance','scripts/release','scripts/imecatalog','scripts/icons','tests/e2e','tests/e2e/lab','tests/e2e/runner','tests/e2e/desktop-runner','tests/e2e/manual-kit') | ForEach-Object { Join-Path $Root $_ }
     $OwnedGoFiles = @(Get-ChildItem -LiteralPath $SourceDirectories -Filter '*.go' -File | ForEach-Object FullName)
     $Gofmt = Join-Path (Split-Path $Go -Parent) 'gofmt.exe'
     if ($Task -eq 'format') {

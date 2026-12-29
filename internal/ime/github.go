@@ -19,10 +19,20 @@ const apiURL = "https://api.github.com"
 const oauth = "https://github.com/login/"
 
 type client struct {
-	ctx     context.Context
-	net     *network.Client
-	private func(*http.Request) (*http.Response, error)
+	ctx  context.Context
+	net  *network.Client
+	send func(*http.Request) (*http.Response, error)
 }
+
+// 只发送到请求的原地址，不允许经过重定向；授权头仅由私人请求设置。
+func (c *client) doExact(req *http.Request) (*http.Response, error) {
+	if c.send != nil {
+		return c.send(req)
+	}
+	endpoint := req.URL.String()
+	return c.net.WithURLPolicy(func(u string) bool { return u == endpoint }).Do(req)
+}
+
 type httpError int
 
 func (e httpError) Error() string {
@@ -65,11 +75,7 @@ func (c *client) request(endpoint, token string, body any, out any) error {
 	if !strings.HasPrefix(endpoint, apiURL+"/") && !strings.HasPrefix(endpoint, oauth) {
 		return errData
 	}
-	do := c.private
-	if do == nil {
-		do = c.net.WithURLPolicy(func(u string) bool { return u == endpoint }).Do
-	}
-	res, err := do(req)
+	res, err := c.doExact(req)
 	if err != nil {
 		return errors.New("连接 GitHub 失败")
 	}

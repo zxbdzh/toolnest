@@ -9,14 +9,21 @@
 - **独立版迁移**：在同一 Windows 用户下填写旧仓库数字 ID（已登录的 GitHub CLI 可用 `gh api repos/OWNER/REPO --jq .id` 在本机查看）。这是旧版授权保护绑定的仓库标识，不是令牌。先验证仓库可见性、应用授权、密文与本机备份，再请求确认。只有已识别的独立版 Go 程序、自启和当前会话才允许交接。旧授权到期且公共应用不可用时，先在原应用续期。遇到未知安装不修改。交接失败尝试恢复原始自启和运行状态，不删除旧程序。不要把其他电脑的授权文件复制过来。
 - **后台**：每 15 分钟到期，键鼠空闲 60 秒再合并，恢复后补查一次；隐藏到托盘继续，退出停止。应用退出时等待写入结束，待授权请求可取消。应用更新、PATH 写入和输入法操作共用互斥入口。停用个人同步不影响公共组件更新和整个工具箱的自启。
 
-## 公开发布前另行配置
+## 个人同步的构建配置
 
 以下只接受公开的构建标识，通过链接器 `-X toolnest/internal/ime.字段=值` 注入。不要将密钥、用户仓库名或令牌写入这些值。
 
 - `GitHubClientID`、`GitHubAppID`、`GitHubSlug`：统一应用的 Client ID、数字应用 ID 和应用 slug。未配置时不启动新授权。
-- `ManifestURL`、`ManifestPublicKey`：组件清单的 HTTPS 地址和独立 Ed25519 公钥（标准 Base64）。未配置时禁用组件自动更新，不借用软件更新密钥或信任未签名版本。
+
+## 万象兼容清单
+
+从 0.0.9 起，程序内置 [独立公钥](../../internal/ime/catalog.pub)，匿名读取主分支的 [签名清单](../../components/wanxiang.json)。原始文件站点不可达时改走 GitHub Contents API；收到无效签名或过大清单直接停止。不借用软件更新公钥，也不使用词库授权。已验证的设备沿用原开关。启用后每隔 24 小时，待键鼠空闲后检查一次；也可手动检查并更新。
 
 清单外层为 JSON `Payload`、`Signature` 两个 Base64 字段，签名覆盖载荷原始字节。载荷对应 `internal/ime/catalog.go` 的 `Bundle`，`Sequence` 从内置基线 1 递增；同序号不允许替换内容。`Installer`、`Scheme`、`Model` 分别指定 `Version`、`Path`（GitHub 项目 release 相对路径）、`Hash`（小写 SHA-256）、`Size`（字节）。只发布已做兼容性验证的组合。终末地必须单独确认升级；万象整包含 Lua 脚本，只有匹配签名清单、对应客户端版本且本地原件未改时才自动替换。匹配失败显示冲突清单，暂停自动更新。保留上版被替换的文件，部署或写入状态失败时还原并尝试重新部署。断电中断须保留现场与备份，人工核对后再恢复。
+
+签发在 Windows 仓库根目录操作，先核对三个原件的来源、大小、SHA-256 和隔离部署结果。准备好 `Bundle` JSON 后，以原签发账户运行 `go run ./scripts/imecatalog -input <已核验组合.json> -out <仓库外全新绝对目录>`。只在首次建立信任根时加 `-init`；私钥由当前 Windows 用户的 DPAPI 保护，不进入仓库、发布包或 CI。日常签发复核已提交的公钥与上份清单，只更新 `components/wanxiang.json`。丢失密钥需通过软件更新分发新公钥，不要在线替换信任根。
+
+发布前执行 `TestIMEPublishedCatalog`；清单上线后设置 `TOOLNEST_IME_LIVE_CATALOG=1` 执行 `TestIMELiveCatalog`，核对两条匿名线路与提交一致，不部署组件。
 
 ## 验证
 

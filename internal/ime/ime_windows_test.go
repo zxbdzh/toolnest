@@ -74,17 +74,23 @@ func TestIMEManifest(t *testing.T) {
 	next := initial
 	next.Sequence++
 	data := signed(t, next, priv)
-	if got, e := parseCatalog(data, key, initial); e != nil || got != next {
+	if got, e := ParseCatalog(data, key, initial); e != nil || got != next {
 		t.Fatal(e)
 	}
-	if _, e = parseCatalog(signed(t, initial, priv), key, next); e == nil {
+	if _, e = ParseCatalog(signed(t, initial, priv), key, next); e == nil {
 		t.Fatal("rollback accepted")
 	}
+	// 同序号即使重新签名，也不能替换原清单内容。
+	changed := next
+	changed.Model.Size++
+	if _, err := ParseCatalog(signed(t, changed, priv), key, next); err == nil {
+		t.Fatal("same sequence accepted different content")
+	}
 	next.Model.Path = "evil/other"
-	if _, e = parseCatalog(signed(t, next, priv), key, initial); e == nil {
+	if _, e = ParseCatalog(signed(t, next, priv), key, initial); e == nil {
 		t.Fatal("untrusted origin")
 	}
-	if _, e = parseCatalog(data, base64.StdEncoding.EncodeToString(make([]byte, 32)), initial); e == nil {
+	if _, e = ParseCatalog(data, base64.StdEncoding.EncodeToString(make([]byte, 32)), initial); e == nil {
 		t.Fatal("wrong key")
 	}
 	if !newerClient("1.0.10", "1.0.9") || newerClient("1.0.3", "1.0.4") {

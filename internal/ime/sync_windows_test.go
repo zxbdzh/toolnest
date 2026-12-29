@@ -87,7 +87,7 @@ func (v *mockVault) send(req *http.Request) (*http.Response, error) {
 func TestIMEExchange(t *testing.T) {
 	v := &mockVault{}
 	ctx := t.Context()
-	api := &client{ctx: ctx, private: v.send}
+	api := &client{ctx: ctx, send: v.send}
 	device := func(ch string) *account {
 		return &account{api: api, AppID: 123, ID: strings.Repeat(ch, 32), Token: "test", Salt: make([]byte, 16), Key: make([]byte, 32)}
 	}
@@ -140,7 +140,7 @@ func TestIMEFirstPassphrase(t *testing.T) {
 	defer cancel()
 	s := &Service{runCtx: ctx}
 	v := &mockVault{}
-	a := &account{api: &client{ctx: ctx, private: v.send}, Token: "test"}
+	a := &account{api: &client{ctx: ctx, send: v.send}, Token: "test"}
 	if e := a.scope(); e != nil {
 		t.Fatal(e)
 	}
