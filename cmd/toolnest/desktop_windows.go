@@ -21,6 +21,7 @@ import (
 
 	"toolnest/internal/app"
 	"toolnest/internal/brand"
+	"toolnest/internal/ime"
 	"toolnest/internal/network"
 	"toolnest/internal/platform"
 	"toolnest/internal/platform/lifecycle"
@@ -213,9 +214,13 @@ func runDesktop(env environment, stdout, stderr io.Writer) error {
 	if packaging.Repository != "" && !env.testing() {
 		releasePage = "https://github.com/" + packaging.Repository + "/releases"
 	}
+	var input ime.Config
+	if !env.testing() {
+		input = ime.Production(filepath.Join(env.root, "input"))
+	}
 	desktop.controller, err = app.New(app.Options{Root: env.root, Version: packaging.Version(), Registry: registry,
 		Vault: network.WindowsVault{Namespace: vaultNamespace}, Hooks: hooks, Source: env.source, PublicKey: env.publicKey,
-		InstallDir: env.installDir, Executable: filepath.Base(env.executable), UpdateEndpoint: env.endpoint, ReleasePage: releasePage})
+		InstallDir: env.installDir, Executable: filepath.Base(env.executable), UpdateEndpoint: env.endpoint, ReleasePage: releasePage, Input: input})
 	if err != nil {
 		return err
 	}

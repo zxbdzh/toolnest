@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"toolnest/internal/core"
+	"toolnest/internal/ime"
 	"toolnest/internal/network"
 	"toolnest/internal/platform/desktopwheel"
 	"toolnest/internal/update"
@@ -45,6 +46,7 @@ type Options struct {
 	PublicKey, InstallDir, Executable string
 	UpdateEndpoint                    string
 	ReleasePage                       string
+	Input                             ime.Config
 }
 
 type Controller struct {
@@ -71,6 +73,7 @@ type Controller struct {
 	exitGeneration   uint64
 	releasePage      string
 	desktopHook      *desktopwheel.Hook
+	input            *ime.Service
 }
 
 func New(options Options) (*Controller, error) {
@@ -121,6 +124,18 @@ func New(options Options) (*Controller, error) {
 	controller.updateConfig = updateConfig
 	controller.updateConfig.Source = options.Source
 	controller.view = View{Version: options.Version, Settings: controller.config.Settings, Status: "就绪"}
+	// 只有生产启动入口传入输入法配置；隔离测试不得探测真实账号、注册表或输入法。
+	if options.Input.Root != "" {
+		options.Input.Acquire = controller.TryAcquire
+		options.Input.Network = func() *network.Client {
+			// 输入法操作与代理设置写入持有同一 gate，连接跨跳转复用本轮配置。
+			if controller.network == nil {
+				return nil
+			}
+			return controller.network.Snapshot()
+		}
+		controller.input = ime.New(ctx, options.Input)
+	}
 	controller.loadRecords()
 	if configErr != nil {
 		controller.view.Error = configErr.Error()
@@ -164,6 +179,9 @@ func (controller *Controller) TryAcquire(operation string) (func(), error) {
 
 func (controller *Controller) Start() {
 	controller.syncDesktopHook()
+	if controller.input != nil {
+		go controller.input.Loop()
+	}
 	go func() {
 		timer := time.NewTimer(10 * time.Second)
 		defer timer.Stop()
@@ -191,6 +209,8 @@ func (controller *Controller) Start() {
 	}()
 }
 
+// InputTool 只提供内置工具的命令入口，不改变 PATH 页的 Actions 合同。
+func (controller *Controller) InputTool() *ime.Service { return controller.input }
 func (controller *Controller) View() View {
 	controller.mu.RLock()
 	result := controller.view

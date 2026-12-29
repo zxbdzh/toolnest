@@ -476,6 +476,8 @@ func (controller *Controller) requestExit(intent string) {
 	generation := controller.exitGeneration
 	controller.view.PendingExit = intent
 	controller.mu.Unlock()
+	// 不让等待授权/口令的工具永久占住退出锁。正在写入的部署任务仍等原子操作完成。
+	controller.input.Cancel()
 	if controller.completeExit(generation) {
 		return
 	}
