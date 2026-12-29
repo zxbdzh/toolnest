@@ -236,7 +236,7 @@ func TestIMEOffline(t *testing.T) {
 			}
 		}
 		return nil
-	}); err != nil {
+	}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := verifyFile(filepath.Join(dir, model), pins[model]); err != nil {

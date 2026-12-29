@@ -146,7 +146,10 @@ func (s *Service) components(c *client, action string, auto bool) error {
 	}
 	if action == "install" && !managed {
 		if _, e = os.Stat(filepath.Join(profile, "build", "wanxiang.schema.yaml")); errors.Is(e, os.ErrNotExist) {
-			if err := deployScheme(profile, files, deploy); err != nil {
+			// 只在用户主动安装且原先没有万象时接续。后台更新和回滚不能弹出人工步骤。
+			if err := deployScheme(profile, files, deploy, func() error {
+				return s.awaitDeployment(profile, imeProcesses)
+			}); err != nil {
 				return err
 			}
 		} else if e != nil {

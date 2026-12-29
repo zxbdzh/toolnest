@@ -1,17 +1,103 @@
 package ime
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
 
 // 只在测试进程模拟加载器退出码，不执行终末地或改动真实用户配置。
+func TestIMEDeployerResume(t *testing.T) {
+	for _, mode := range []string{"complete", "cancel", "changed", "busy"} {
+		t.Run(mode, func(t *testing.T) {
+			profile, work := t.TempDir(), t.TempDir()
+			stage := t.TempDir()
+			write := func(root, name, data string) {
+				t.Helper()
+				if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			const cfg = "default.custom.yaml"
+			write(profile, cfg, "old")
+			write(stage, "wanxiang.schema.yaml", "new")
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			s := &Service{runCtx: ctx, cancel: cancel}
+			failure := loaderFailure(t)
+			calls := 0
+			done := make(chan error, 1)
+			go func() {
+				done <- applyFiles(profile, work, stage, []byte("old"), []byte("patch"), true, func() error {
+					calls++
+					return failure
+				}, func() error { return s.awaitDeployment(profile, func() (bool, bool) { return true, mode == "busy" }) })
+			}()
+			waitPrompt := func(last uint64) uint64 {
+				t.Helper()
+				for ctx.Err() == nil {
+					select {
+					case e := <-done:
+						t.Fatalf("rolled back before manual deployment: %v", e)
+					default:
+					}
+					v := s.View()
+					if v.Prompt == "deploy" && v.PromptID > last {
+						return v.PromptID
+					}
+					time.Sleep(time.Millisecond)
+				}
+				t.Fatal("no manual handoff")
+				return 0
+			}
+			id := waitPrompt(0)
+			if v, err := os.ReadFile(filepath.Join(profile, cfg)); err != nil || string(v) != "patch" {
+				t.Fatal("files not kept for deploy")
+			}
+			if mode == "complete" {
+				s.Answer(id, "")
+				id = waitPrompt(id)
+				build := filepath.Join(profile, "build")
+				if err := os.Mkdir(build, 0700); err != nil {
+					t.Fatal(err)
+				}
+				write(build, "wanxiang.schema.yaml", "compiled")
+				write(build, "wanxiang.table.bin", "dictionary")
+				write(build, "default.yaml", "  - {schema: wanxiang_other}")
+				s.Answer(id, "")
+				id = waitPrompt(id)
+				write(build, "default.yaml", "  - {schema: wanxiang}")
+				s.Answer(id, "")
+			} else {
+				if mode == "changed" {
+					write(profile, cfg, "user edit")
+				}
+				s.Cancel()
+			}
+			err := <-done
+			if mode == "busy" && !errors.Is(err, errDeploying) {
+				t.Fatal("unsafe rollback during deployment", err)
+			}
+			if mode == "cancel" && !errors.Is(err, context.Canceled) {
+				t.Fatal("cancellation lost", err)
+			}
+			if calls != 1 || (err == nil) != (mode == "complete") {
+				t.Fatal(calls, err)
+			}
+			want := map[string]string{"complete": "patch", "cancel": "old", "changed": "user edit", "busy": "patch"}[mode]
+			if data, e := os.ReadFile(filepath.Join(profile, cfg)); e != nil || string(data) != want {
+				t.Fatal("wrong final config", string(data), e)
+			}
+		})
+	}
+}
 func TestIMEDeployerInitFailure(t *testing.T) {
 	testSchemeRollback(t, loaderFailure(t), 1)
 }
@@ -79,7 +165,7 @@ func testSchemeRollback(t *testing.T, failure error, wantCalls int) {
 			t.Error("redeployed before removing new scheme")
 		}
 		return nil
-	})
+	}, nil)
 	if !errors.Is(err, failure) || calls != wantCalls {
 		t.Fatalf("deploy calls=%d want %d; %v", calls, wantCalls, err)
 	}

@@ -162,25 +162,31 @@ func (d rime) merge(data []byte) error {
 	}
 	return d.run("restore", p)
 }
-func ready(manual bool) bool {
+func imeProcesses() (server, deploying bool) {
 	snap, e := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if e != nil {
-		return false
+		return false, true
 	}
 	defer windows.CloseHandle(snap)
 	var pe windows.ProcessEntry32
 	pe.Size = uint32(unsafe.Sizeof(pe))
-	ok := false
-	for err := windows.Process32First(snap, &pe); err == nil; err = windows.Process32Next(snap, &pe) {
+	err := windows.Process32First(snap, &pe)
+	for ; err == nil; err = windows.Process32Next(snap, &pe) {
 		switch strings.ToLower(windows.UTF16ToString(pe.ExeFile[:])) {
 		case "weaseldeployer.exe":
-			return false
+			return server, true
 		case "endfieldimeserver.exe":
-			ok = true
+			server = true
 		}
 	}
-	if !ok || manual {
-		return ok
+	// 未能读完进程列表时不能认定部署器已退出。
+	return server, !errors.Is(err, windows.ERROR_NO_MORE_FILES)
+}
+
+func ready(manual bool) bool {
+	server, deploying := imeProcesses()
+	if !server || deploying || manual {
+		return server && !deploying
 	}
 	var info = [2]uint32{8, 0}
 	v, _, _ := windows.NewLazySystemDLL("user32.dll").NewProc("GetLastInputInfo").Call(uintptr(unsafe.Pointer(&info[0])))

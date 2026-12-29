@@ -123,6 +123,21 @@ func TestIMEComponentControls(t *testing.T) {
 	}
 }
 
+func manualDeployView() ime.View {
+	return ime.View{Available: true, Installed: true, Busy: "安装输入法", Prompt: "deploy", PromptID: 7,
+		Message:  "自动部署未能启动（0xc0000142），万象文件已就位。",
+		Question: "按 Win 搜索并打开【终末地】重新部署。等维护结束后，回来检查部署结果。"}
+}
+
+func TestIMEManualDeploy(t *testing.T) {
+	c := New(fixture())
+	d := &demoInput{v: manualDeployView()}
+	c.page, c.input.tool = "ime", d
+	tt := native.NewTester(c.render, 620, 520)
+	if err := tt.Click("检查部署结果"); err != nil || len(d.calls) != 1 || d.calls[0] != "answer" {
+		t.Fatal("manual check must answer the pending prompt, not start a new install", err, d.calls)
+	}
+}
 func TestIMEViews(t *testing.T) {
 	dir := os.Getenv("TOOLNEST_IME_SHOTS")
 	if dir != "" {
@@ -133,12 +148,19 @@ func TestIMEViews(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	for _, scene := range []string{"new", "sync", "narrow", "handoff", "authorize", "conflict", "download", "startup", "passphrase"} {
+	for _, scene := range []string{"new", "manual-deploy", "manual-deploy-narrow", "sync", "narrow", "handoff", "authorize", "conflict", "download", "startup", "passphrase"} {
 		a := fixture()
 		c := New(a)
 		v := ime.View{Available: true, Installed: true, Wanxiang: true, CanAuthorize: true, CanUpdate: true, Managed: true, Auto: true, Component: "18.4.3"}
 		w, h := 1000, 700
 		switch scene {
+		case "manual-deploy", "manual-deploy-narrow":
+			v = manualDeployView()
+			if scene == "manual-deploy-narrow" {
+				w, h = 620, 520
+				a.state.Settings.TextSize = "comfortable"
+				a.state.Settings.Theme = "dark"
+			}
 		case "new":
 			v = ime.View{Available: true}
 		case "narrow":

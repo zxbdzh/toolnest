@@ -125,7 +125,11 @@ func (c *Controller) inputPage(ctx *native.Context) {
 						if secondaryButton(ctx, "取消", controlOptions{key: "ime-cancel"}).Clicked() {
 							c.inputAction("cancel")
 						}
-						if v.Prompt != "" && primaryButton(ctx, "确认继续", controlOptions{key: "ime-answer", disabled: v.Prompt == "passphrase" && p.secret == ""}).Clicked() {
+						confirm := "确认继续"
+						if v.Prompt == "deploy" {
+							confirm = "检查部署结果"
+						}
+						if v.Prompt != "" && primaryButton(ctx, confirm, controlOptions{key: "ime-answer", disabled: v.Prompt == "passphrase" && p.secret == ""}).Clicked() {
 							p.tool.Answer(v.PromptID, p.secret)
 							p.secret = ""
 						}
