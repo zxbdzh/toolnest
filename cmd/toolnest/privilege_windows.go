@@ -52,16 +52,28 @@ func restartStandard(flags options) error {
 		args = append(args, lifecycle.AutostartArgument)
 	}
 	args = append(args, flags.runtimeArguments()...)
-	child, err := startStandard(args)
+	child, err := startStandard(args, nil)
 	if err != nil {
 		return err
 	}
-	windows.CloseHandle(child)
+	defer windows.CloseHandle(child)
+	// CreateProcessAsUser 返回成功时 DLL 可能尚未装载，不能把立即崩溃当成启动成功。
+	if state, err := windows.WaitForSingleObject(child, 750); err != nil {
+		return err
+	} else if state == windows.WAIT_OBJECT_0 {
+		var code uint32
+		if err := windows.GetExitCodeProcess(child, &code); err != nil {
+			return err
+		}
+		if code != 0 {
+			return fmt.Errorf("普通进程初始化失败 (0x%08X)", code)
+		}
+	}
 	return nil
 }
 
 // 固定启动自身，不经过 shell、不继承管理员句柄；子进程仍走权限和单实例检查。
-func startStandard(args []string) (windows.Handle, error) {
+func startStandard(args []string, desktop *uint16) (windows.Handle, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return 0, err
@@ -82,6 +94,7 @@ func startStandard(args []string) (windows.Handle, error) {
 	var info windows.ProcessInformation
 	var startup windows.StartupInfo
 	startup.Cb = uint32(unsafe.Sizeof(startup))
+	startup.Desktop = desktop
 	if err := windows.CreateProcessAsUser(token, app, line, nil, nil, false, windows.CREATE_NO_WINDOW, nil, nil, &startup, &info); err != nil {
 		return 0, fmt.Errorf("启动普通进程: %w", err)
 	}

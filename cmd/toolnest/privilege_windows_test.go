@@ -2,8 +2,11 @@ package toolnest
 
 import (
 	"errors"
+	"fmt"
 	"os"
+	"runtime"
 	"testing"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 
@@ -58,7 +61,24 @@ func TestStandardProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("TOOLNEST_TEST_STANDARD_SID", account.SID)
-	child, err := startStandard([]string{"-test.run=^TestStandardProcess$"})
+	// 高权限测试宿主的默认桌面可能不允许普通进程初始化。给本次测试单独创建
+	// 仅当前账户可访问的非输入桌面，绝不修改登录桌面的权限或切换桌面。
+	user32 := windows.NewLazySystemDLL("user32.dll")
+	name := fmt.Sprintf("ToolNest.Standard.%d", os.Getpid())
+	security, err := windows.SecurityDescriptorFromString("D:P(A;;GA;;;" + account.SID + ")S:(ML;;NW;;;ME)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sa := windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: security}
+	desktopName, _ := windows.UTF16PtrFromString(name)
+	desktop, _, callErr := user32.NewProc("CreateDesktopW").Call(uintptr(unsafe.Pointer(desktopName)), 0, 0, 0, 0xC7, uintptr(unsafe.Pointer(&sa)))
+	runtime.KeepAlive(security)
+	if desktop == 0 {
+		t.Fatal("create test desktop", callErr)
+	}
+	defer user32.NewProc("CloseDesktop").Call(desktop)
+	target, _ := windows.UTF16PtrFromString("WinSta0\\" + name)
+	child, err := startStandard([]string{"-test.run=^TestStandardProcess$"}, target)
 	if err != nil {
 		t.Fatal(err)
 	}
