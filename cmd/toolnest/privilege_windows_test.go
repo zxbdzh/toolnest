@@ -10,8 +10,42 @@ import (
 	"toolnest/internal/platform/lifecycle"
 )
 
+// 服务会话和普通桌面都要验证真实受限令牌，不能只靠重启标记判断降权成功。
+func TestStandardToken(t *testing.T) {
+	limited, err := standardToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer limited.Close()
+	parent, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := limited.GetTokenUser()
+	if err != nil || !parent.User.Sid.Equals(child.User.Sid) || limited.IsElevated() {
+		t.Fatal("restricted token must keep the account without elevation", err)
+	}
+	groups, err := limited.GetTokenGroups()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, group := range groups.AllGroups() {
+		if group.Sid.IsWellKnown(windows.WinBuiltinAdministratorsSid) && group.Attributes&windows.SE_GROUP_USE_FOR_DENY_ONLY == 0 {
+			t.Fatal("administrator group still grants access")
+		}
+	}
+}
+
 // 真正启动同一测试程序的无窗口子进程，确认权限和账户，不打开用户界面。
 func TestStandardProcess(t *testing.T) {
+	// 会话 0 是 Windows 服务隔离区，不是用户登录桌面。禁止在其中启动桌面程序。
+	var session uint32
+	if err := windows.ProcessIdToSessionId(windows.GetCurrentProcessId(), &session); err != nil {
+		t.Fatal(err)
+	}
+	if session == 0 {
+		t.Skip("session 0 has no interactive user desktop; token checks run in TestStandardToken")
+	}
 	if want := os.Getenv("TOOLNEST_TEST_STANDARD_SID"); want != "" {
 		account, err := lifecycle.CurrentAccount()
 		if err != nil || account.SID != want || lifecycle.RequireUnelevated() != nil {
