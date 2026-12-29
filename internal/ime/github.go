@@ -44,7 +44,74 @@ func (e httpError) Error() string {
 	}
 	return fmt.Sprintf("GitHub 请求失败（%d）", e)
 }
+
+// 仅恢复临时网络故障。拒绝授权、代理认证和重定向错误都不能靠重放解决。
+func transientGitHub(err error) bool {
+	return errors.Is(err, network.ErrNetwork) || errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, httpError(502)) || errors.Is(err, httpError(503)) || errors.Is(err, httpError(504))
+}
+
 func (c *client) request(endpoint, token string, body any, out any) error {
+	// 只重试只读查询。轮询遵守 GitHub 的间隔，续期和上传的结果不明时不重复提交。
+	for attempt := 0; ; attempt++ {
+		if err := c.ctx.Err(); err != nil {
+			return err
+		}
+		err := c.requestOnce(endpoint, token, body, out)
+		if body != nil || attempt >= 2 || !transientGitHub(err) {
+			return err
+		}
+		select {
+		case <-c.ctx.Done():
+			return c.ctx.Err()
+		case <-time.After(time.Second << attempt):
+		}
+	}
+}
+
+// 严禁拼接原始错误、仓库路径、请求参数或代理地址。只暴露固定阶段及官方域名。
+func connectionError(req *http.Request, body any, err error) error {
+	if errors.Is(err, context.Canceled) {
+		return context.Canceled
+	}
+	stage := "读取词库仓库"
+	switch {
+	case req.URL.Path == "/login/device/code":
+		stage = "获取设备码"
+	case req.URL.Path == "/login/oauth/access_token":
+		stage = "获取设备授权结果"
+		if form, ok := body.(url.Values); ok && form.Get("grant_type") == "refresh_token" {
+			stage = "授权续期"
+		}
+	case req.URL.Path == "/user":
+		stage = "核对 GitHub 账号"
+	case strings.HasPrefix(req.URL.Path, "/user/installations"):
+		stage = "核对仓库授权"
+	case req.Method == http.MethodPut:
+		stage = "上传词库（结果未确认）"
+	}
+	reason := "网络连接中断"
+	cause := network.ErrNetwork
+	switch {
+	case errors.Is(err, network.ErrRedirect):
+		reason, cause = "已阻止重定向", network.ErrRedirect
+	case errors.Is(err, network.ErrProxy), errors.Is(err, network.ErrCredentials), errors.Is(err, network.ErrInvalidConfig):
+		reason, cause = "代理设置或认证失败", network.ErrProxy
+	case errors.Is(err, context.DeadlineExceeded):
+		reason, cause = "连接超时", context.DeadlineExceeded
+	}
+	return &githubConnectionError{message: fmt.Sprintf("%s失败：%s %s。请检查「应用设置 → 高级 → 网络连接」。", stage, req.URL.Hostname(), reason), cause: cause}
+}
+
+type githubConnectionError struct {
+	message string
+	cause   error
+}
+
+func (e *githubConnectionError) Error() string { return e.message }
+func (e *githubConnectionError) Unwrap() error { return e.cause }
+
+func (c *client) requestOnce(endpoint, token string, body any, out any) error {
 	var input io.Reader
 	method := "GET"
 	kind := "application/json"
@@ -77,13 +144,24 @@ func (c *client) request(endpoint, token string, body any, out any) error {
 	}
 	res, err := c.doExact(req)
 	if err != nil {
-		return errors.New("连接 GitHub 失败")
+		if c.ctx.Err() != nil {
+			return c.ctx.Err()
+		}
+		return connectionError(req, body, err)
 	}
 	defer res.Body.Close()
 	if res.StatusCode/100 != 2 && !(method == "POST" && res.StatusCode == 400) {
 		return httpError(res.StatusCode)
 	}
-	if json.NewDecoder(io.LimitReader(res.Body, 26<<20)).Decode(out) != nil {
+	// 先完整读取再解析，断流重试不会将半份响应混进下一次结果。
+	data, err := io.ReadAll(io.LimitReader(res.Body, (26<<20)+1))
+	if err != nil {
+		if c.ctx.Err() != nil {
+			return c.ctx.Err()
+		}
+		return connectionError(req, body, err)
+	}
+	if len(data) > 26<<20 || json.Unmarshal(data, out) != nil {
 		return errors.New("GitHub 返回格式错误")
 	}
 	return nil

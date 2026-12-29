@@ -57,13 +57,18 @@ func (a *account) authorize(c *Service) error {
 		view.Code = v.User
 		view.Message = "在 GitHub 输入下方设备码，核对应用为 ToolNest Dictionary Sync 后授权。请勿分享设备码。"
 	})
-	defer c.change(func(v *View) { v.Code = ""; v.Message = "正在核对词库仓库" })
+	defer c.change(func(v *View) { v.Code = "" })
 	until := time.Now().Add(time.Duration(v.Expiry) * time.Second)
+	// 授权页和客户端是两条连接，网页已同意时客户端仍可能暂时收不到结果。
+	failures := 0
 	for time.Now().Before(until) {
 		select {
 		case <-cancelled:
 			return a.api.ctx.Err()
-		case <-time.After(time.Duration(v.Interval) * time.Second):
+		case <-time.After(min(time.Until(until), time.Duration(v.Interval)*time.Second)):
+		}
+		if !time.Now().Before(until) {
+			break
 		}
 		err := a.grant(url.Values{"device_code": {v.Code}, "grant_type": {"urn:ietf:params:oauth:grant-type:device_code"}})
 		// 授权请求在途时也可能取消，此时不要进入口令步骤或持久化新授权。
@@ -74,6 +79,18 @@ func (a *account) authorize(c *Service) error {
 		}
 		if err == nil {
 			return nil
+		}
+		if transientGitHub(err) {
+			failures++
+			if failures >= 4 {
+				return err
+			}
+			c.message("获取授权结果时网络中断，正在重试。网页已确认的话，无需重新输入设备码。")
+			continue
+		}
+		if failures > 0 {
+			c.message("等待 GitHub 授权，请在浏览器确认这台设备。")
+			failures = 0
 		}
 		switch err.Error() {
 		case "authorization_pending":
@@ -103,10 +120,36 @@ func (s *Service) authorize(a *account) error {
 	if err := a.api.ctx.Err(); err != nil {
 		return err
 	}
-	return a.scope()
+	s.message("已收到 GitHub 授权，正在核对账号和词库仓库")
+	return s.retryAuthorizedRead(a.scope)
 }
+
+// 仅交互式连接可等待用户恢复网络，复用本轮内存中的授权；取消后不留待用令牌。
+func (s *Service) retryAuthorizedRead(read func() error) error {
+	for {
+		if err := s.runCtx.Err(); err != nil {
+			return err
+		}
+		err := read()
+		if !transientGitHub(err) {
+			return err
+		}
+		s.message("已收到 GitHub 授权，尚未完成词库验证。")
+		if _, err := s.ask("confirm", err.Error()+" 网络恢复后点「确认继续」重试读取。要修改代理，请先取消。"); err != nil {
+			return err
+		}
+		s.message("正在重新核对词库仓库")
+	}
+}
+
 func (s *Service) unlock(a *account, requireArchive bool) error {
-	data, sha, err := a.download()
+	var data []byte
+	var sha string
+	err := s.retryAuthorizedRead(func() error {
+		var err error
+		data, sha, err = a.download()
+		return err
+	})
 	if err != nil {
 		return err
 	}

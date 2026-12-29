@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"toolnest/internal/network"
 )
@@ -20,7 +21,7 @@ func TestIMEPublishedSync(t *testing.T) {
 	}
 }
 
-// 只请求公开 App 资料和一次设备码，不输出设备码，不轮询授权或访问仓库。
+// 只请求公开资料并验证未授权状态，不显示设备码或访问个人仓库。
 func TestIMELiveDeviceCode(t *testing.T) {
 	if os.Getenv("TOOLNEST_IME_LIVE_DEVICE") != "1" {
 		t.Skip("explicit public endpoint check only")
@@ -53,6 +54,15 @@ func TestIMELiveDeviceCode(t *testing.T) {
 	}
 	if response.User == "" || response.Device == "" || response.Interval < 1 {
 		t.Fatal("device flow unavailable")
+	}
+	if response.Interval > 60 {
+		t.Fatal("invalid poll interval")
+	}
+	time.Sleep(time.Duration(response.Interval) * time.Second)
+	a := account{Client: cfg.ClientID, api: c}
+	err = a.grant(url.Values{"device_code": {response.Device}, "grant_type": {"urn:ietf:params:oauth:grant-type:device_code"}})
+	if err == nil || err.Error() != "authorization_pending" {
+		t.Fatal("expected the new unapproved device to be pending", err)
 	}
 }
 func TestIMEPublishedCatalog(t *testing.T) {
