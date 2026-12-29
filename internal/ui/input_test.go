@@ -123,6 +123,37 @@ func TestIMEComponentControls(t *testing.T) {
 	}
 }
 
+func TestIMEConnectExisting(t *testing.T) {
+	c := New(fixture())
+	cfg := ime.Production("")
+	d := &demoInput{v: ime.View{Available: true, Installed: true, Wanxiang: true, Managed: true, CanAuthorize: cfg.AppID > 0 && cfg.ClientID != "", AppURL: cfg.AppURL}}
+	c.page, c.input.tool = "ime", d
+	tt := native.NewTester(c.render, 1000, 700)
+	if !tt.HasText("开启同步") || !tt.HasText("安装应用") || !tt.HasText("创建仓库") || tt.HasText("尚未配置 GitHub App") {
+		t.Fatal("缺少新设备同步入口", tt.Texts())
+	}
+	if err := tt.Click("开启同步"); err != nil || len(d.calls) != 1 || d.calls[0] != "enable" {
+		t.Fatal(err, d.calls)
+	}
+}
+func TestIMEAuthorizationVisibleAfterScroll(t *testing.T) {
+	c := New(fixture())
+	d := &demoInput{v: ime.View{Available: true, Installed: true, Wanxiang: true, CanAuthorize: true, Managed: true, CanUpdate: true, Busy: "开启词库同步"}}
+	c.page, c.input.tool = "ime", d
+	tt := native.NewTester(c.render, 620, 520)
+	c.pageScroll().Y = 200
+	d.v.Code = "TEST-CODE"
+	tt.Frame()
+	if !tt.HasText("TEST-CODE") || c.pageScroll().Y != 0 {
+		t.Fatal("device code remained off screen")
+	}
+	c.pageScroll().Y = 200
+	d.v.Code, d.v.Prompt, d.v.PromptID, d.v.Question = "", "passphrase", 1, "词库加密口令"
+	tt.Frame()
+	if c.pageScroll().Y != 0 {
+		t.Fatal("passphrase prompt remained off screen")
+	}
+}
 func manualDeployView() ime.View {
 	return ime.View{Available: true, Installed: true, Busy: "安装输入法", Prompt: "deploy", PromptID: 7,
 		Message:  "自动部署未能启动（0xc0000142），万象文件已就位。",
@@ -148,12 +179,19 @@ func TestIMEViews(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	for _, scene := range []string{"new", "manual-deploy", "manual-deploy-narrow", "sync", "narrow", "handoff", "authorize", "conflict", "download", "startup", "passphrase"} {
+	for _, scene := range []string{"new", "connect", "connect-narrow", "manual-deploy", "manual-deploy-narrow", "sync", "narrow", "handoff", "authorize", "conflict", "download", "startup", "passphrase"} {
 		a := fixture()
 		c := New(a)
 		v := ime.View{Available: true, Installed: true, Wanxiang: true, CanAuthorize: true, CanUpdate: true, Managed: true, Auto: true, Component: "18.4.3"}
 		w, h := 1000, 700
 		switch scene {
+		case "connect", "connect-narrow":
+			v.AppURL = ime.Production("").AppURL
+			if scene == "connect-narrow" {
+				w, h = 620, 520
+				a.state.Settings.TextSize = "comfortable"
+				a.state.Settings.Theme = "dark"
+			}
 		case "manual-deploy", "manual-deploy-narrow":
 			v = manualDeployView()
 			if scene == "manual-deploy-narrow" {
@@ -174,7 +212,7 @@ func TestIMEViews(t *testing.T) {
 		case "authorize":
 			v.Code = "TEST-ONLY"
 			v.Busy = "开启词库同步"
-			v.Message = "在 GitHub 输入设备码并确认授权"
+			v.Message = "在 GitHub 输入下方设备码，核对应用为 ToolNest Dictionary Sync 后授权。请勿分享设备码。"
 		case "conflict":
 			v.Issue = "组件更新已暂停，以下文件与原版不同：wanxiang.schema.yaml"
 		case "download":

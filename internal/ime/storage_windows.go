@@ -123,8 +123,12 @@ func detect() (rime, error) {
 func (d rime) run(action, arg string) error {
 	c := exec.Command(d.exe, "/dict", action, arg)
 	c.Dir = filepath.Dir(d.exe)
-	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	// 词典命令是控制台入口，GUI 父进程没有可继承的控制台。
+	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 	if err := c.Run(); err != nil {
+		if deployerInitFailed(err) {
+			return fmt.Errorf("终末地词典工具未能启动（%s）。请关闭终末地设置，确认输入服务运行后点「立即同步」。未确认的词库不会记为同步成功。%w", action, err)
+		}
 		return fmt.Errorf("词典工具 %s 失败：%w", action, err)
 	}
 	return nil

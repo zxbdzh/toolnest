@@ -1,6 +1,7 @@
 package ime
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -20,11 +21,16 @@ func (a *account) grant(form url.Values) error {
 	if err := a.api.request(oauth+"oauth/access_token", "", form, &v); err != nil {
 		return err
 	}
-	if v.Error == "authorization_pending" || v.Error == "slow_down" {
+	switch v.Error {
+	case "authorization_pending", "slow_down":
 		return errors.New(v.Error)
+	case "access_denied":
+		return errors.New("已拒绝设备授权，请在需要时重新开启同步")
+	case "expired_token":
+		return errors.New("设备码已过期，请重新授权")
 	}
 	if v.Error != "" || v.Token == "" || v.Refresh == "" || v.Seconds < 60 {
-		return errors.New("授权失效，请重新登录并确认开启令牌过期")
+		return errors.New("GitHub 授权已失效，请重新授权这台设备")
 	}
 
 	a.Token = v.Token
@@ -47,20 +53,23 @@ func (a *account) authorize(c *Service) error {
 		return errors.New("无法获取设备码，请检查 GitHub 设备流程")
 	}
 	cancelled := a.api.ctx.Done()
-	c.change(func(view *View) { view.Code = v.User; view.Message = "在 GitHub 输入设备码并确认授权" })
-	defer c.change(func(v *View) { v.Code = "" })
+	c.change(func(view *View) {
+		view.Code = v.User
+		view.Message = "在 GitHub 输入下方设备码，核对应用为 ToolNest Dictionary Sync 后授权。请勿分享设备码。"
+	})
+	defer c.change(func(v *View) { v.Code = ""; v.Message = "正在核对词库仓库" })
 	until := time.Now().Add(time.Duration(v.Expiry) * time.Second)
 	for time.Now().Before(until) {
 		select {
 		case <-cancelled:
-			return errors.New("已取消授权")
+			return a.api.ctx.Err()
 		case <-time.After(time.Duration(v.Interval) * time.Second):
 		}
 		err := a.grant(url.Values{"device_code": {v.Code}, "grant_type": {"urn:ietf:params:oauth:grant-type:device_code"}})
 		// 授权请求在途时也可能取消，此时不要进入口令步骤或持久化新授权。
 		select {
 		case <-cancelled:
-			return errors.New("已取消授权")
+			return a.api.ctx.Err()
 		default:
 		}
 		if err == nil {
@@ -91,6 +100,9 @@ func (s *Service) authorize(a *account) error {
 	if err := a.authorize(s); err != nil {
 		return err
 	}
+	if err := a.api.ctx.Err(); err != nil {
+		return err
+	}
 	return a.scope()
 }
 func (s *Service) unlock(a *account, requireArchive bool) error {
@@ -98,22 +110,30 @@ func (s *Service) unlock(a *account, requireArchive bool) error {
 	if err != nil {
 		return err
 	}
+	// 另一台新设备可能先完成了首次上传；重新授权时允许未写出首份快照的本机改用云端口令。
+	if sha != "" && !a.Seen && len(a.Merged) == 0 && len(a.Key) != 0 && !bytes.Equal(a.Salt, data[:16]) {
+		a.Key = nil
+	}
 	if sha == "" && requireArchive {
 		return errors.New("原仓库缺少快照，未接管")
 	}
 	if len(a.Key) == 0 {
-		pass, e := s.ask("passphrase", "输入加密口令（至少 16 个字符）：")
+		prompt := "为新词库设置加密口令（至少 16 个字符）。请妥善保存，其他设备也需要这个口令。"
+		if sha != "" {
+			prompt = "已找到加密词库。请输入第一台设备使用的词库口令。"
+		}
+		pass, e := s.ask("passphrase", prompt)
 		if e != nil {
 			return e
 		}
 		if len(utf16.Encode([]rune(pass))) < 16 {
 			pass = ""
-			return errors.New("口令太短")
+			return errors.New("词库加密口令至少需要 16 个字符")
 		}
 		if sha != "" {
 			a.Salt = data[:16]
 		} else {
-			again, e := s.ask("passphrase", "请再次输入加密口令：")
+			again, e := s.ask("passphrase", "请再次输入新词库的加密口令。")
 			if e != nil {
 				pass = ""
 				return e
@@ -135,7 +155,7 @@ func (s *Service) unlock(a *account, requireArchive bool) error {
 	}
 	if sha != "" {
 		if _, err = a.open(data); err != nil {
-			return err
+			return errors.New("无法解密已有词库，请核对原口令和仓库。本机与云端词库均未改动。")
 		}
 		a.Seen = true
 	}

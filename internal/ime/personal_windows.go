@@ -61,11 +61,16 @@ func storeAccount(dir string, a *account) error {
 	return core.AtomicWrite(filepath.Join(dir, "account.dpapi"), enc, true)
 }
 func (s *Service) personal(c *client, op, arg string, auto bool) error {
-	p := s.prefs
 	d, err := detect()
 	if err != nil {
 		return err
 	}
+	return s.syncPersonal(c, op, arg, d, func() bool { return ready(!auto) })
+}
+
+// 授权、首次合并和后台同步共用同一份仓库绑定与本机设备记录。
+func (s *Service) syncPersonal(c *client, op, arg string, d dictionary, available func() bool) error {
+	p := s.prefs
 	if op == "sync" && !p.Enabled {
 		return errors.New("尚未启用同步")
 	}
@@ -77,7 +82,7 @@ func (s *Service) personal(c *client, op, arg string, auto bool) error {
 	if !take && !p.Migrated && s.View().Legacy {
 		return errors.New("已检测到独立版，请先验证并接管同步")
 	}
-	if _, err = os.Stat(legacy); err == nil {
+	if _, err := os.Stat(legacy); err == nil {
 		if err = core.CheckDirectory(legacy); err != nil {
 			return err
 		}
@@ -97,6 +102,8 @@ func (s *Service) personal(c *client, op, arg string, auto bool) error {
 	} else if !os.IsNotExist(err) {
 		return err
 	}
+	// 新设备没有旧版目录，探测时的 NotExist 不得带入下面的授权流程。
+	var err error
 	a := &account{api: c}
 	if take {
 		id, e := strconv.ParseInt(arg, 10, 64)
@@ -136,7 +143,7 @@ func (s *Service) personal(c *client, op, arg string, auto bool) error {
 		if err = s.authorize(a); err != nil {
 			return err
 		}
-		if _, err = s.ask("confirm", "使用私有仓库 "+a.RepoName+" 同步个人词库？"); err != nil {
+		if _, err = s.ask("confirm", "确认使用私有仓库 "+a.RepoName+"？词库会在本机加密，只同步 wanxiang.bin。"); err != nil {
 			return err
 		}
 		if err = s.unlock(a, p.RepoID != 0 && a.Seen); err != nil {
@@ -160,7 +167,7 @@ func (s *Service) personal(c *client, op, arg string, auto bool) error {
 	}
 	p.RepoID, p.Repository = a.RepoID, a.RepoName
 	if take {
-		if !ready(true) {
+		if !available() {
 			return errBusy
 		}
 		b, e := d.backup()
@@ -202,7 +209,7 @@ func (s *Service) personal(c *client, op, arg string, auto bool) error {
 				return e
 			}
 			if take {
-				if e := syncDict(c.ctx, a, d, func() error { return storeAccount(s.cfg.Root, a) }, func() bool { return ready(true) }); e != nil {
+				if e := syncDict(c.ctx, a, d, func() error { return storeAccount(s.cfg.Root, a) }, available); e != nil {
 					return e
 				}
 				p.LastSync = time.Now().Format("2006-01-02 15:04")
@@ -225,7 +232,8 @@ func (s *Service) personal(c *client, op, arg string, auto bool) error {
 		s.message("已接管同步并完成首次合并，旧程序和备份已保留")
 		return nil
 	}
-	if err = syncDict(c.ctx, a, d, func() error { return storeAccount(s.cfg.Root, a) }, func() bool { return ready(!auto) }); err != nil {
+	s.message("正在合并个人词库")
+	if err = syncDict(c.ctx, a, d, func() error { return storeAccount(s.cfg.Root, a) }, available); err != nil {
 		return err
 	}
 	p.LastSync = time.Now().Format("2006-01-02 15:04")

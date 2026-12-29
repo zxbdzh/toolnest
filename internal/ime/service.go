@@ -244,6 +244,8 @@ func (s *Service) start(action, arg string, auto bool) bool {
 			switch {
 			case errors.Is(e, context.Canceled):
 				v.Message = "已取消"
+			case errors.Is(e, errNewDevice) && s.prefs.Enabled && s.prefs.LastSync == "":
+				v.Message = "已连接，等待首份词库。请先用万象输入几个常用词，再点「立即同步」。"
 			case errors.Is(e, errBusy):
 				v.Message = "等待输入法空闲"
 			default:

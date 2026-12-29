@@ -34,6 +34,10 @@ func (c *Controller) syncInputPanel() {
 		return
 	}
 	v := p.tool.View()
+	// 窄窗可能已滚到页面下方，新设备码和口令提示出现时要能直接看到。
+	if c.page == "ime" && (v.Code != "" && v.Code != p.state.Code || v.PromptID != 0 && v.PromptID != p.state.PromptID || v.Issue != "" && v.Issue != p.state.Issue) {
+		c.pageScroll().Y = 0
+	}
 	if v.PromptID != p.state.PromptID || c.page != "ime" {
 		p.secret = ""
 	}
@@ -196,18 +200,20 @@ func (c *Controller) inputPage(ctx *native.Context) {
 					action("验证并接管", "takeover", true)
 				})
 			case !v.Authorized:
-				preference(ctx, "使用自己的私有仓库", "新建时选择私有并初始化 README。已有专用仓库可跳过。", func() {
+				if v.CanAuthorize {
+					preference(ctx, "在这台电脑开启同步", "已有词库请用原账号和口令。首次使用请先完成下方两步。", func() { action("开启同步", "enable", true) })
+				}
+				preference(ctx, "准备私有仓库", "选择 Private 并添加 README。已有专用仓库可跳过。", func() {
 					if secondaryButton(ctx, "创建仓库", controlOptions{disabled: busy || !v.CanAuthorize}).Clicked() {
 						ctx.OpenURL("https://github.com/new?name=rime-sync&visibility=private&description=Encrypted+dictionary+snapshots")
 					}
 				})
 				if v.CanAuthorize {
-					preference(ctx, "连接 GitHub", "请为 GitHub App 只选一个专用私有仓库。", func() {
+					preference(ctx, "授权词库仓库", "只授权一个专用私有仓库。已安装此应用可跳过。", func() {
 						if secondaryButton(ctx, "安装应用", controlOptions{disabled: busy}).Clicked() {
 							ctx.OpenURL(v.AppURL)
 						}
 					})
-					preference(ctx, "设备授权", "授权完成后输入加密口令。", func() { action("开启同步", "enable", true) })
 				} else {
 					preference(ctx, "尚未配置 GitHub App", "当前版本暂不能新建同步连接，输入法可正常使用。", func() {})
 				}

@@ -51,6 +51,7 @@ func (v *mockVault) send(req *http.Request) (*http.Response, error) {
 	case "/user/installations":
 		body = map[string]any{"installations": []any{map[string]any{"id": 22, "app_id": 123, "repository_selection": sel, "account": map[string]string{"login": "example", "type": "User"}}}}
 	case "/user/installations/22/repositories":
+		delete(repo, "default_branch") // 精简列表缺少分支时必须再次检查仓库身份。
 		body = map[string]any{"total_count": 1, "repositories": []any{repo}}
 	case "/repos/example/dict":
 		body = repo

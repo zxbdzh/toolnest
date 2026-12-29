@@ -11,9 +11,10 @@
 
 ## 个人同步的构建配置
 
-以下只接受公开的构建标识，通过链接器 `-X toolnest/internal/ime.字段=值` 注入。不要将密钥、用户仓库名或令牌写入这些值。
+从 0.0.13 起，`internal/ime/catalog.go` 内置 [ToolNest Dictionary Sync](https://github.com/apps/toolnest-dictionary-sync) 的公开标识。GitHub App 开启设备授权和授权过期，不需要在客户端配置应用私钥或客户端密钥。设备登录和续期使用应用公开的 Client ID，账号和加密密钥由 Windows 本机保护。独立版已接管的设备仍使用原应用身份续期，主动重新授权时核对同一仓库和分支。
 
-- `GitHubClientID`、`GitHubAppID`、`GitHubSlug`：统一应用的 Client ID、数字应用 ID 和应用 slug。未配置时不启动新授权。
+- `GitHubClientID`、`GitHubAppID`、`GitHubSlug` 对应 Client ID、数字应用 ID 和应用短名称。用 `TestIMEPublishedSync` 检查发布配置。设置 `TOOLNEST_IME_LIVE_DEVICE=1` 后运行 `TestIMELiveDeviceCode` 可核对 GitHub 公开资料及设备码签发，不输出设备码，不轮询授权或访问个人仓库。
+- `TestIMEDeviceConnection` 使用临时用户目录、模拟 GitHub 和合成词库，覆盖新设备、原仓库解密、错误口令、双向同步、令牌刷新、暂停和恢复。新设备没有旧版目录是正常状态。
 
 ## 万象兼容清单
 

@@ -115,7 +115,7 @@ func (a *account) scope() error {
 		return err
 	}
 	if len(data.Installations) != 1 {
-		return errors.New("请给 GitHub App 选择一个个人私有仓库后重试")
+		return errors.New("请先点「安装应用」，只授权本人名下的一个私有词库仓库，再开启同步")
 	}
 	v := data.Installations[0]
 	if v.App <= 0 || v.ID <= 0 || v.Selection != "selected" || v.Account.Type != "User" || user.Login == "" || !strings.EqualFold(v.Account.Login, user.Login) || (a.AppID != 0 && v.App != a.AppID) {
@@ -137,8 +137,23 @@ func (a *account) scope() error {
 		return errors.New("请只授权一个专用私有仓库")
 	}
 	r := allowed.Repositories[0]
+	// 安装列表可能只给出精简仓库信息。拿到完整信息后仍须匹配同一仓库 ID。
+	if r.Private && r.ID > 0 && repoName.MatchString(r.Name) && r.Branch == "" {
+		var full struct {
+			ID      int64
+			Private bool
+			Branch  string `json:"default_branch"`
+		}
+		if err := a.get("/repos/"+r.Name, &full); err != nil {
+			return err
+		}
+		if !full.Private || full.ID != r.ID {
+			return errors.New("词库仓库信息已变化，请重新确认授权")
+		}
+		r.Branch = full.Branch
+	}
 	if !r.Private || r.ID <= 0 || !repoName.MatchString(r.Name) || !strings.EqualFold(strings.Split(r.Name, "/")[0], user.Login) || r.Branch == "" || (a.RepoID != 0 && a.RepoID != r.ID) || (a.Branch != "" && r.Branch != a.Branch) {
-		return errors.New("请使用原先的专用私有仓库和默认分支")
+		return errors.New("只支持本人名下的私有词库仓库，已连接的设备必须沿用原仓库及默认分支")
 	}
 	a.AppID, a.RepoID, a.RepoName, a.Branch = v.App, r.ID, r.Name, r.Branch
 	return nil
@@ -164,6 +179,9 @@ func (a *account) download() ([]byte, string, error) {
 		Size            int
 	}
 	if err := a.get(repo+"/contents?ref="+url.QueryEscape(a.Branch), &items); err != nil {
+		if !a.Seen && (errors.Is(err, httpError(404)) || errors.Is(err, httpError(409))) {
+			return nil, "", errors.New("无法读取专用仓库，请确认已添加 README、默认分支可用且应用有内容读写权限")
+		}
 		return nil, "", err
 	}
 	for _, f := range items {

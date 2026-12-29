@@ -21,7 +21,12 @@ import (
 )
 
 // GitHub App 用于个人同步，和不需登录的公共组件更新独立配置。
-var GitHubClientID, GitHubAppID, GitHubSlug string
+// 公开注册资料来自 GitHub 的 /apps/toolnest-dictionary-sync。设备授权不使用应用私钥。
+var (
+	GitHubClientID = "Iv23liFAwGXfuwg0tEmD"
+	GitHubAppID    = "6450253"
+	GitHubSlug     = "toolnest-dictionary-sync"
+)
 
 // 清单随主分支独立更新，信任根只能由已签名的软件更新替换。
 const manifestURL = "https://raw.githubusercontent.com/zxbdzh/toolnest/master/components/wanxiang.json"

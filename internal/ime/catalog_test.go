@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,6 +13,48 @@ import (
 	"toolnest/internal/network"
 )
 
+func TestIMEPublishedSync(t *testing.T) {
+	cfg := Production(t.TempDir())
+	if cfg.AppID != 6450253 || cfg.ClientID != "Iv23liFAwGXfuwg0tEmD" || cfg.AppURL != "https://github.com/apps/toolnest-dictionary-sync/installations/new" {
+		t.Fatal("发布包没有接入已注册的 ToolNest Dictionary Sync")
+	}
+}
+
+// 只请求公开 App 资料和一次设备码，不输出设备码，不轮询授权或访问仓库。
+func TestIMELiveDeviceCode(t *testing.T) {
+	if os.Getenv("TOOLNEST_IME_LIVE_DEVICE") != "1" {
+		t.Skip("explicit public endpoint check only")
+	}
+	m, err := network.New(t.Context(), network.Config{Mode: network.System}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &client{ctx: t.Context(), net: m.Snapshot()}
+	cfg := Production("")
+	var app struct {
+		ID          int64
+		Client      string `json:"client_id"`
+		Permissions map[string]string
+		Owner       struct{ Login string }
+	}
+	if err := c.request(apiURL+"/apps/toolnest-dictionary-sync", "", nil, &app); err != nil {
+		t.Fatal(err)
+	}
+	if app.ID != cfg.AppID || app.Client != cfg.ClientID || app.Owner.Login != "zxbdzh" || app.Permissions["contents"] != "write" || app.Permissions["metadata"] != "read" || len(app.Permissions) != 2 {
+		t.Fatal("public GitHub registration does not match this build")
+	}
+	var response struct {
+		User     string `json:"user_code"`
+		Device   string `json:"device_code"`
+		Interval int
+	}
+	if err := c.request(oauth+"device/code", "", url.Values{"client_id": {cfg.ClientID}}, &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.User == "" || response.Device == "" || response.Interval < 1 {
+		t.Fatal("device flow unavailable")
+	}
+}
 func TestIMEPublishedCatalog(t *testing.T) {
 	cfg := Production(t.TempDir())
 	cfg.Network = func() *network.Client { return nil }
