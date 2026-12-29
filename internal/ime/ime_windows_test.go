@@ -98,7 +98,7 @@ func TestIMEManifest(t *testing.T) {
 	}
 }
 func TestIMEComponentTransaction(t *testing.T) {
-	for _, mode := range []string{"success", "changed", "rollback", "saveFailure"} {
+	for _, mode := range []string{"success", "changed", "rollback", "saveFailure", "initFailure"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			profile := filepath.Join(dir, "home")
@@ -135,6 +135,9 @@ func TestIMEComponentTransaction(t *testing.T) {
 			calls := 0
 			err := swapComponents(profile, base, stage, dir, func() error {
 				calls++
+				if mode == "initFailure" {
+					return loaderFailure(t)
+				}
 				if mode == "rollback" && calls == 1 {
 					return errors.New("deploy")
 				}
@@ -152,6 +155,9 @@ func TestIMEComponentTransaction(t *testing.T) {
 				}
 			} else if _, e := os.Stat(filepath.Join(profile, "extra")); !os.IsNotExist(e) {
 				t.Fatal("partial update")
+			}
+			if mode == "initFailure" && calls != 1 || (mode == "saveFailure" || mode == "rollback") && calls != 2 {
+				t.Fatalf("unexpected deployment count: %d", calls)
 			}
 			if (mode == "success") != (err == nil) || read(profile, "wanxiang.schema.yaml") != want || read(profile, "custom_phrase.dict.yaml") != "personal" || mode == "changed" && calls != 0 {
 				t.Fatalf("%v (%d)", err, calls)

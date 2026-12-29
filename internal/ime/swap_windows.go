@@ -111,16 +111,14 @@ func swapComponents(profile, baseline, stage, work string, deploy, commit func()
 		if err == nil {
 			return
 		}
+		var rollback error
 		for _, n := range added {
-			err = errors.Join(err, move(profile, stage, n))
+			rollback = errors.Join(rollback, move(profile, stage, n))
 		}
 		for _, n := range backed {
-			err = errors.Join(err, move(saved, profile, n))
+			rollback = errors.Join(rollback, move(saved, profile, n))
 		}
-		if attempted {
-			err = errors.Join(err, deploy())
-		}
-		err = fmt.Errorf("更新中止，已尝试恢复，备份在 %s：%w", saved, err)
+		err = deploymentFailure(saved, err, rollback, attempted, deploy)
 	}()
 	for n, h := range old {
 		if next[n] == h {

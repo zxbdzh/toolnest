@@ -70,6 +70,23 @@ func deployInput(base string) error {
 	return c.Run()
 }
 
+// 加载器初始化失败时，部署器还没进入部署流程，不需要再次部署旧方案。
+func deploymentFailure(backup string, cause, rollback error, attempted bool, deploy func() error) error {
+	var exit *exec.ExitError
+	if attempted && errors.As(cause, &exit) && uint32(exit.ExitCode()) == uint32(windows.STATUS_DLL_INIT_FAILED) {
+		cause = fmt.Errorf("终末地部署器 WeaselDeployer.exe 初始化失败，请先检查终末地能否独立部署：%w", cause)
+		attempted = false
+	}
+	// 文件恢复不完整时不能再拿新旧混合的配置编译。恢复错误不能被“等待空闲”状态吞掉。
+	if rollback == nil && attempted && !errors.Is(cause, errBusy) {
+		rollback = deploy()
+	}
+	if rollback != nil {
+		return fmt.Errorf("部署失败，恢复未完成。请保留备份目录 %s。原因：%v；恢复：%v", backup, cause, rollback)
+	}
+	return fmt.Errorf("部署未完成，已撤回本次文件改动。备份目录 %s：%w", backup, cause)
+}
+
 func defaultPatch(old []byte) ([]byte, error) {
 	// 只接管新装的标准列表。用户自行写的其他 YAML 规则必须保留。
 	clean := strings.TrimPrefix(strings.ReplaceAll(string(old), "\r\n", "\n"), "\uFEFF")
@@ -206,19 +223,17 @@ func applyFiles(profile, work, stage string, old, patch []byte, exists bool, dep
 		if err == nil {
 			return
 		}
+		var rollback error
 		if swapped {
-			err = errors.Join(err, moveNew(cfg, filepath.Join(work, "failed.yaml")))
+			rollback = moveNew(cfg, filepath.Join(work, "failed.yaml"))
 		}
 		if saved {
-			err = errors.Join(err, moveNew(backup, cfg))
-		}
-		if swapped {
-			err = errors.Join(err, deploy())
+			rollback = errors.Join(rollback, moveNew(backup, cfg))
 		}
 		for _, name := range moved {
-			err = errors.Join(err, moveNew(filepath.Join(profile, name), filepath.Join(stage, name)))
+			rollback = errors.Join(rollback, moveNew(filepath.Join(profile, name), filepath.Join(stage, name)))
 		}
-		err = fmt.Errorf("部署失败，已尝试恢复。请核对备份目录 %s：%w", work, err)
+		err = deploymentFailure(work, err, rollback, swapped, deploy)
 	}()
 	for _, f := range entries {
 		name := f.Name()
