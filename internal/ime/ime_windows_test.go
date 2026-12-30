@@ -179,16 +179,16 @@ func TestIMEPersonal(t *testing.T) {
 		t.Fatal("wrong repo")
 	}
 	raw := []byte("# Rime user dictionary\n#@/db_name\twanxiang\n#@/db_type\tuserdb\n测试")
-	sealed, e := a.seal(snapshots{a.ID: raw})
+	sealed, e := a.seal(dictWanxiang, snapshots{a.ID: raw})
 	if e != nil || bytes.Contains(sealed, raw) {
 		t.Fatal(e)
 	}
-	records, e := got.open(sealed)
+	records, e := got.open(dictWanxiang, sealed)
 	if e != nil || !bytes.Equal(records[a.ID], raw) {
 		t.Fatal(e)
 	}
 	got.RepoID++
-	if _, e = got.open(sealed); e == nil {
+	if _, e = got.open(dictWanxiang, sealed); e == nil {
 		t.Fatal("invalid archive binding")
 	}
 	if _, e = legacyExecutable("untrusted.exe watch"); e == nil {

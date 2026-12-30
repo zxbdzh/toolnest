@@ -19,6 +19,7 @@ var errConflict = errors.New("组件更新已暂停")
 
 type View struct {
 	Available, Installed, Wanxiang, Legacy  bool
+	RimeIce, SyncIce, SyncWanxiang          bool
 	Enabled, Authorized, Managed, Auto      bool
 	ClientUpdate, CanUpdate, CanAuthorize   bool
 	Busy, Message, Issue, Repository        string
@@ -39,11 +40,19 @@ type Config struct {
 }
 type prefs struct {
 	Enabled, Managed, Auto, Asked, Migrated bool
-	Repository, LastSync, Profile           string
-	RepoID                                  int64
-	LastCheck                               time.Time
-	Installed, Pending                      Bundle
+	SyncIce                                 bool
+	// 记录本设备同意的万象范围；旧版本没有这一项，按万象默认同步兼容。
+	SyncWanxiang                  *bool
+	Repository, LastSync, Profile string
+	RepoID                        int64
+	LastCheck                     time.Time
+	Installed, Pending            Bundle
 }
+
+// 旧版只有万象，未记录范围时按允许处理；记录后只同步本设备确认的方案。
+func (p prefs) wanxiangAllowed() bool     { return p.SyncWanxiang == nil || *p.SyncWanxiang }
+func (p *prefs) setWanxiang(allowed bool) { p.SyncWanxiang = &allowed }
+
 type Service struct {
 	mu                  sync.Mutex
 	cfg                 Config
@@ -94,10 +103,11 @@ func (s *Service) View() View {
 }
 func (s *Service) change(fn func(*View)) { s.mu.Lock(); defer s.mu.Unlock(); fn(&s.view) }
 func (s *Service) refresh() {
-	installed, base, legacy, clientVersion := s.probe()
+	installed, base, ice, legacy, clientVersion := s.probe()
 	p := s.prefs
 	s.change(func(v *View) {
 		v.Installed, v.Wanxiang, v.Legacy = installed, base, legacy && !p.Migrated
+		v.RimeIce, v.SyncIce, v.SyncWanxiang = ice, p.SyncIce, p.wanxiangAllowed()
 		v.Enabled = p.Enabled
 		v.Authorized = p.RepoID > 0
 		v.Repository = p.Repository
@@ -176,7 +186,7 @@ func (s *Service) Start(action, arg string) bool {
 	return s.start(action, arg, false)
 }
 func (s *Service) start(action, arg string, auto bool) bool {
-	label := map[string]string{"install": "安装输入法", "enable": "开启词库同步", "takeover": "接管同步", "login": "重新授权", "sync": "同步个人词库", "pause": "停用词库同步", "check": "检查输入法更新", "upgrade": "升级终末地", "auto-on": "启用组件更新", "auto-off": "暂停组件更新", "refresh": "刷新输入法状态"}[action]
+	label := map[string]string{"install": "安装输入法", "enable": "开启词库同步", "add-ice": "加入雾凇拼音", "add-wanxiang": "加入万象", "takeover": "接管同步", "login": "重新授权", "sync": "同步个人词库", "pause": "停用词库同步", "check": "检查输入法更新", "upgrade": "升级终末地", "auto-on": "启用组件更新", "auto-off": "暂停组件更新", "refresh": "刷新输入法状态"}[action]
 	if label == "" {
 		return false
 	}
@@ -227,7 +237,7 @@ func (s *Service) start(action, arg string, auto bool) bool {
 		v.Total = 0
 		v.Received = 0
 		v.Speed = 0
-		if action == "sync" || action == "enable" || action == "takeover" {
+		if action == "sync" || action == "enable" || action == "add-ice" || action == "add-wanxiang" || action == "takeover" {
 			s.nextSync = time.Now().Add(15 * time.Minute)
 			if errors.Is(e, errBusy) {
 				s.nextSync = time.Now().Add(time.Minute)
@@ -245,7 +255,7 @@ func (s *Service) start(action, arg string, auto bool) bool {
 			case errors.Is(e, context.Canceled):
 				v.Message = "已取消"
 			case errors.Is(e, errNewDevice) && s.prefs.Enabled && s.prefs.LastSync == "":
-				v.Message = "已连接，等待首份词库。请先用万象输入几个常用词，再点「立即同步」。"
+				v.Message = "已连接，等待首份词库。请用已加入同步的方案输入几个常用词，再点「立即同步」。"
 			case errors.Is(e, errBusy):
 				v.Message = "等待输入法空闲"
 			default:
@@ -309,7 +319,7 @@ func (s *Service) do(action, arg string, auto bool) error {
 	switch action {
 	case "install", "check", "upgrade":
 		return s.components(c, action, auto)
-	case "enable", "takeover", "sync", "login":
+	case "enable", "add-ice", "add-wanxiang", "takeover", "sync", "login":
 		return s.personal(c, action, arg, auto)
 	}
 	return fmt.Errorf("不支持的操作：%s", action)
