@@ -142,30 +142,41 @@ func (s *Service) retryAuthorizedRead(read func() error) error {
 	}
 }
 
-func (s *Service) unlock(a *account, takeover bool) error {
+// 解锁本次选择的方案。未选方案只在本机要新建文件、需要借它的口令和盐时下载，借用后不导入、不记为已见。
+func (s *Service) unlock(a *account, takeover bool, dicts []dictionary) error {
+	selected := schemeNames(dicts)
 	var files map[string]remoteFile
+	var other string
 	err := s.retryAuthorizedRead(func() error {
-		var err error
-		files, err = a.download()
-		return err
+		var e error
+		files, other, e = a.download(selected)
+		return e
 	})
 	if err != nil {
 		return err
 	}
-	data := files[dictWanxiang].data
-	if data == nil && takeover {
+	// 旧版只管理万象，接管必须核验万象快照。
+	if takeover && files[dictWanxiang].data == nil {
 		return errors.New("原仓库缺少万象快照，未接管")
 	}
-	if data == nil {
-		data = files[dictRimeIce].data
+	var basis []byte
+	for _, name := range selected {
+		if files[name].data != nil {
+			basis = files[name].data
+			break
+		}
+	}
+	// 本次要新建方案文件、而仓库只有另一方案时，沿用它的口令和盐，避免同一仓库写成两套口令。
+	if basis == nil && other != "" {
+		basis = files[other].data
 	}
 	// 两台空设备可能先后初始化，尚未合并的设备可重新输入另一台已使用的口令。
-	if data != nil && !a.Seen && !a.Ice.Seen && len(a.Merged) == 0 && len(a.Ice.Merged) == 0 && !bytes.Equal(a.Salt, data[:16]) {
+	if basis != nil && !a.Seen && !a.Ice.Seen && len(a.Merged) == 0 && len(a.Ice.Merged) == 0 && !bytes.Equal(a.Salt, basis[:16]) {
 		a.Key = nil
 	}
 	if len(a.Key) == 0 {
 		prompt := "为新词库设置加密口令（至少 16 个字符）。请妥善保存，其他设备也需要这个口令。"
-		if data != nil {
+		if basis != nil {
 			prompt = "已找到加密词库。请输入第一台设备使用的词库口令。"
 		}
 		pass, e := s.ask("passphrase", prompt)
@@ -176,8 +187,8 @@ func (s *Service) unlock(a *account, takeover bool) error {
 			pass = ""
 			return errors.New("词库加密口令至少需要 16 个字符")
 		}
-		if data != nil {
-			a.Salt = data[:16:16]
+		if basis != nil {
+			a.Salt = basis[:16:16]
 		} else {
 			again, e := s.ask("passphrase", "请再次输入新词库的加密口令。")
 			if e != nil {
@@ -199,8 +210,17 @@ func (s *Service) unlock(a *account, takeover bool) error {
 			return err
 		}
 	}
-	for name, file := range files {
-		if _, err = a.open(name, file.data); err != nil {
+	// 借用的快照不属于本次同步，但必须能解开才算继承了原口令。
+	if other != "" {
+		if _, err = a.open(other, basis); err != nil {
+			return errors.New("无法解密已有词库，请核对原口令和仓库。本机与云端词库均未改动。")
+		}
+	}
+	for _, name := range selected {
+		if files[name].data == nil {
+			continue
+		}
+		if _, err = a.open(name, files[name].data); err != nil {
 			return errors.New("无法解密已有词库，请核对原口令和仓库。本机与云端词库均未改动。")
 		}
 		a.state(name).Seen = true

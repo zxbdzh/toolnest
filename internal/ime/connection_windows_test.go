@@ -187,3 +187,29 @@ func TestIMEDeviceConnection(t *testing.T) {
 		t.Fatal("reverse rime_ice sync", err)
 	}
 }
+
+func TestIMEWanxiangConsent(t *testing.T) {
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	s := &Service{cfg: Production(t.TempDir())}
+	v := &mockVault{}
+	api := &client{ctx: t.Context(), send: v.send}
+	owner := &account{RepoID: 42, RepoName: "example/dict", Branch: "sync", AppID: 123, ID: strings.Repeat("a", 32),
+		Client: "test-client", Token: "test", Refresh: "test-refresh", Expires: time.Now().Add(time.Hour).Unix(), Salt: make([]byte, 16), Key: make([]byte, 32)}
+	if err := storeAccount(s.cfg.Root, owner); err != nil {
+		t.Fatal(err)
+	}
+	no := false
+	s.prefs = prefs{Enabled: true, RepoID: 42, Repository: "example/dict", SyncIce: true, SyncWanxiang: &no}
+	ice := &testWords{name: dictRimeIce, data: "# Rime user dictionary\n#@/db_name\trime_ice\n#@/db_type\tuserdb\n雾凇词"}
+	wan := &testWords{data: "# Rime user dictionary\n#@/db_name\twanxiang\n#@/db_type\tuserdb\n万象词"}
+	both := []dictionary{wan, ice}
+	run := func(op string) error { return s.syncPersonal(api, op, "", both, func() bool { return true }) }
+	// 只同意雾凇的设备，装上万象后后台同步也不能替用户上传。
+	if err := run("sync"); err != nil || v.files["rime_ice.bin"].data == nil || v.files["wanxiang.bin"].data != nil || s.prefs.wanxiangAllowed() {
+		t.Fatal("unconsented wanxiang was synced", err)
+	}
+	// 明确点「加入万象」后才纳入同一仓库。
+	if err := run("add-wanxiang"); err != nil || v.files["wanxiang.bin"].data == nil || !s.prefs.wanxiangAllowed() {
+		t.Fatal("加入万象 must sync and record consent", err)
+	}
+}

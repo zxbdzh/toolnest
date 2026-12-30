@@ -66,7 +66,7 @@ func TestIMEPage(t *testing.T) {
 		t.Fatal(tt.Texts())
 	}
 	d.v.Legacy = false
-	d.v.Enabled = true
+	d.v.Enabled, d.v.SyncWanxiang = true, true
 	d.v.Authorized = true
 	d.v.Repository = "demo/words"
 	d.v.AskStartup = true
@@ -131,7 +131,7 @@ func TestIMEIceControls(t *testing.T) {
 	if !tt.HasText("开启同步") || !tt.HasText("雾凇拼音") || tt.HasText("验证组件") || tt.HasText("空闲时更新万象") {
 		t.Fatal("仅部署雾凇时应可同步", tt.Texts())
 	}
-	d.v.Wanxiang, d.v.Enabled, d.v.Authorized = true, true, true
+	d.v.Wanxiang, d.v.Enabled, d.v.Authorized, d.v.SyncWanxiang = true, true, true, true
 	d.v.Repository = "demo/words"
 	tt.Frame()
 	if err := tt.Click("加入雾凇"); err != nil || len(d.calls) != 1 || d.calls[0] != "add-ice" {
@@ -140,6 +140,24 @@ func TestIMEIceControls(t *testing.T) {
 	d.v.SyncIce = true
 	tt.Advance(time.Second)
 	if tt.HasText("加入雾凇") || !tt.HasText("立即同步") || !tt.HasText("万象与雾凇拼音") {
+		t.Fatal(tt.Texts())
+	}
+}
+
+func TestIMEWanxiangScope(t *testing.T) {
+	c := New(fixture())
+	d := &demoInput{v: ime.View{Available: true, Installed: true, Wanxiang: true, RimeIce: true, CanAuthorize: true, Authorized: true, Enabled: true, SyncIce: true, Repository: "demo/words"}}
+	c.page, c.input.tool = "ime", d
+	tt := native.NewTester(c.render, 1000, 700)
+	if !tt.HasText("加入万象") || tt.HasText("万象与雾凇") {
+		t.Fatal("只同意雾凇时应提供加入万象，且不能显示已同步", tt.Texts())
+	}
+	if err := tt.Click("加入万象"); err != nil || len(d.calls) != 1 || d.calls[0] != "add-wanxiang" {
+		t.Fatal(err, d.calls)
+	}
+	d.v.SyncWanxiang = true
+	tt.Frame()
+	if tt.HasText("加入万象") || !tt.HasText("万象与雾凇") {
 		t.Fatal(tt.Texts())
 	}
 }
@@ -200,7 +218,7 @@ func TestIMEViews(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	for _, scene := range []string{"new", "ice", "add-ice", "dual", "dual-narrow", "connect", "connect-narrow", "manual-deploy", "manual-deploy-narrow", "sync", "narrow", "handoff", "authorize", "conflict", "download", "startup", "passphrase"} {
+	for _, scene := range []string{"new", "ice", "add-ice", "add-wanxiang", "dual", "dual-narrow", "connect", "connect-narrow", "manual-deploy", "manual-deploy-narrow", "sync", "narrow", "handoff", "authorize", "conflict", "download", "startup", "passphrase"} {
 		a := fixture()
 		c := New(a)
 		v := ime.View{Available: true, Installed: true, Wanxiang: true, CanAuthorize: true, CanUpdate: true, Managed: true, Auto: true, Component: "18.4.3"}
@@ -223,7 +241,7 @@ func TestIMEViews(t *testing.T) {
 		case "ice":
 			v = ime.View{Available: true, Installed: true, RimeIce: true, CanAuthorize: true}
 		case "add-ice", "dual", "dual-narrow":
-			v.RimeIce, v.Authorized, v.Enabled = true, true, true
+			v.RimeIce, v.Authorized, v.Enabled, v.SyncWanxiang = true, true, true, true
 			v.SyncIce = scene != "add-ice"
 			v.Repository = "demo/words"
 			v.LastSync = "2026-12-29 09:15"
@@ -232,6 +250,9 @@ func TestIMEViews(t *testing.T) {
 				a.state.Settings.TextSize = "comfortable"
 				a.state.Settings.Theme = "dark"
 			}
+		case "add-wanxiang":
+			// 原先只授权雾凇、现在只部署万象：暂停时只提供「加入并恢复同步」，不把万象当作已在同步。
+			v.Authorized, v.SyncIce, v.Repository = true, true, "demo/words"
 		case "new":
 			v = ime.View{Available: true}
 		case "narrow":
@@ -263,7 +284,7 @@ func TestIMEViews(t *testing.T) {
 			v.Busy = "开启词库同步"
 		default:
 			v.Enabled = true
-			v.Authorized = true
+			v.Authorized, v.SyncWanxiang = true, true
 			v.Repository = "demo/words"
 			v.LastSync = "2026-12-29 09:15"
 			v.AskStartup = scene == "startup"

@@ -86,7 +86,7 @@ func (s *Service) syncPersonal(c *client, op, arg string, dicts []dictionary, av
 	take := op == "takeover"
 	// 老版本仅获准同步万象。升级、恢复和重新授权都不自动扩大范围。
 	var selected []dictionary
-	hasIce := false
+	hasIce, hasWanxiang, withWanxiang := false, false, false
 	for _, d := range dicts {
 		switch d.dictionaryName() {
 		case dictRimeIce:
@@ -96,16 +96,28 @@ func (s *Service) syncPersonal(c *client, op, arg string, dicts []dictionary, av
 			}
 			p.SyncIce = true
 		case dictWanxiang:
+			hasWanxiang = true
+			// 只同意雾凇的设备，之后装上万象也不能在后台自动上传。
+			if !take && !p.wanxiangAllowed() && op != "add-wanxiang" {
+				continue
+			}
+			withWanxiang = true
 		default:
 			return errData
 		}
 		selected = append(selected, d)
 	}
 	if op == "add-ice" && (!hasIce || p.RepoID == 0) {
-		return errors.New("请先部署雾凇拼音并连接词库仓库")
+		return errors.New("请先部署雾凇并连接词库仓库")
+	}
+	if op == "add-wanxiang" && (!hasWanxiang || p.RepoID == 0) {
+		return errors.New("请先部署万象并连接词库仓库")
 	}
 	if len(selected) == 0 {
-		return errors.New("没有可同步的输入方案，请在「个人词库」加入雾凇或部署万象")
+		return errors.New("没有可同步的输入方案，请在「个人词库」加入雾凇或万象")
+	}
+	if op == "add-wanxiang" {
+		p.setWanxiang(true)
 	}
 	dicts = selected
 	if take && (!s.View().Legacy || p.RepoID != 0) {
@@ -168,7 +180,7 @@ func (s *Service) syncPersonal(c *client, op, arg string, dicts []dictionary, av
 		if err != nil {
 			return err
 		}
-		if err = s.unlock(a, true); err != nil {
+		if err = s.unlock(a, true, dicts); err != nil {
 			return err
 		}
 	} else if a.ID == "" || op == "login" {
@@ -178,7 +190,9 @@ func (s *Service) syncPersonal(c *client, op, arg string, dicts []dictionary, av
 		if _, err = s.ask("confirm", "确认使用私有仓库 "+a.RepoName+"？将在本机加密并同步"+dictionaryLabel(dicts)+"的个人词库。"); err != nil {
 			return err
 		}
-		if err = s.unlock(a, false); err != nil {
+		// 这次确认的范围就是本设备同意的方案，另一个方案以后要单独加入。
+		p.setWanxiang(withWanxiang)
+		if err = s.unlock(a, false, dicts); err != nil {
 			return err
 		}
 	} else {
@@ -301,14 +315,24 @@ func schemeName(name string) string {
 
 // 两个方案只有一个有数据时，返回另一个方案名，界面单独提示。
 func syncDictionaries(ctx context.Context, a *account, dicts []dictionary, save func() error, available func() bool) (string, error) {
-	files, err := a.download()
+	selected := schemeNames(dicts)
+	files, basis, err := a.download(selected)
 	if err != nil {
 		return "", err
 	}
-	// 两份快照共用口令。先验证全部密文，避免另一台空设备先上传时写出不同口令的第二份词库。
+	// 本次没有任何已选快照时，先解开另一方案的密文再允许首次写入，避免同一仓库写出第二套口令。
+	if basis != "" {
+		if _, err = a.open(basis, files[basis].data); err != nil {
+			return "", errors.New("无法解密已有词库，请核对原口令和仓库。本机与云端词库均未改动。")
+		}
+	}
+	// 同一仓库的方案共用口令。先验证全部所选密文，避免另一台空设备先上传时写出不同口令的第二份词库。
 	remote := make(map[string]snapshots)
-	for name, file := range files {
-		remote[name], err = a.open(name, file.data)
+	for _, name := range selected {
+		if files[name].data == nil {
+			continue
+		}
+		remote[name], err = a.open(name, files[name].data)
 		if err != nil {
 			return "", fmt.Errorf("%s快照无效，%w", schemeName(name), err)
 		}

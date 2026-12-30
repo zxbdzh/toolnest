@@ -244,8 +244,25 @@ type remoteFile struct {
 	sha  string
 }
 
-// 一次列出两个词库，必须在合并或上传前核对仓库、文件和已有快照。
-func (a *account) download() (map[string]remoteFile, error) {
+// 本次选择的方案名；未选的方案只在核对口令时借用，不导入也不标记为已见。
+func schemeNames(dicts []dictionary) []string {
+	names := make([]string, len(dicts))
+	for i, d := range dicts {
+		names[i] = d.dictionaryName()
+	}
+	return names
+}
+
+// 只下载本次选择的方案：未选文件不解密，也不参与缺失阻断。目录里没有任何已选快照时，
+// 额外返回另一方案的密文名，交给调用方验证仓库口令后再首次写入。
+func (a *account) download(names []string) (map[string]remoteFile, string, error) {
+	want := make(map[string]bool, len(names))
+	for _, name := range names {
+		if !validDictName(name) {
+			return nil, "", errData
+		}
+		want[name] = true
+	}
 	repo := "/repos/" + a.RepoName
 	var info struct {
 		ID      int64
@@ -253,10 +270,10 @@ func (a *account) download() (map[string]remoteFile, error) {
 		Branch  string `json:"default_branch"`
 	}
 	if err := a.get(repo, &info); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if !info.Private || info.ID != a.RepoID || info.Branch != a.Branch {
-		return nil, errors.New("仓库或可见性已变更")
+		return nil, "", errors.New("仓库或可见性已变更")
 	}
 	var items []struct {
 		Name, Type, SHA string
@@ -264,37 +281,54 @@ func (a *account) download() (map[string]remoteFile, error) {
 	}
 	if err := a.get(repo+"/contents?ref="+url.QueryEscape(a.Branch), &items); err != nil {
 		if !a.Seen && !a.Ice.Seen && (errors.Is(err, httpError(404)) || errors.Is(err, httpError(409))) {
-			return nil, errors.New("无法读取专用仓库，请确认已添加 README、默认分支可用且应用有内容读写权限")
+			return nil, "", errors.New("无法读取专用仓库，请确认已添加 README、默认分支可用且应用有内容读写权限")
 		}
-		return nil, err
+		return nil, "", err
 	}
-	files := make(map[string]remoteFile)
+	// 已有任一已选快照时，另一方案的缺失或损坏都与本次同步无关。
+	basis := ""
 	for _, f := range items {
 		name, ok := strings.CutSuffix(f.Name, ".bin")
 		if !ok || !validDictName(name) {
 			continue
 		}
+		if want[name] {
+			basis = ""
+			break
+		}
+		basis = name
+	}
+	files := make(map[string]remoteFile)
+	for _, f := range items {
+		name, ok := strings.CutSuffix(f.Name, ".bin")
+		if !ok || !validDictName(name) || (!want[name] && name != basis) {
+			continue
+		}
 		if f.Type != "file" || !blobID.MatchString(f.SHA) || f.Size < 46 || f.Size > maxFile || files[name].data != nil {
-			return nil, errData
+			return nil, "", errData
 		}
 		var b struct {
 			SHA, Encoding string
 			Content       []byte
 		}
 		if err := a.get(repo+"/git/blobs/"+f.SHA, &b); err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		if b.SHA != f.SHA || b.Encoding != "base64" || len(b.Content) != f.Size {
-			return nil, errData
+			return nil, "", errData
 		}
 		files[name] = remoteFile{b.Content, f.SHA}
 	}
-	// 目录可能被截断，或已有词库被移除。都不能当作新仓库初始化。
-	if len(items) == 0 || len(items) >= 1000 ||
-		(a.Seen && files[dictWanxiang].data == nil) || (a.Ice.Seen && files[dictRimeIce].data == nil) {
-		return nil, errors.New("远端快照缺失，已暂停写入")
+	// 目录可能被截断，或已选词库被移除。都不能当作新仓库初始化。
+	if len(items) == 0 || len(items) >= 1000 {
+		return nil, "", errors.New("远端快照缺失，已暂停写入")
 	}
-	return files, nil
+	for name := range want {
+		if a.state(name).Seen && files[name].data == nil {
+			return nil, "", errors.New("远端快照缺失，已暂停写入")
+		}
+	}
+	return files, basis, nil
 }
 
 func (a *account) upload(name string, data []byte, sha string) error {

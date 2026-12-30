@@ -1,9 +1,11 @@
 package ime
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -105,7 +107,7 @@ func (v *mockVault) send(req *http.Request) (*http.Response, error) {
 			break
 		}
 		v.writes++
-		revision := strings.Repeat(string(rune('a'+v.writes)), 40)
+		revision := fmt.Sprintf("%040x", v.writes)
 		v.files[name] = mockFile{data: upload.Content, revision: revision}
 		body = map[string]any{"content": map[string]string{"sha": revision}}
 	default:
@@ -219,8 +221,9 @@ func TestIMETwoDictionaries(t *testing.T) {
 	delete(v.files, "wanxiang.bin")
 	empty := device("c")
 	empty.Salt[0]++
+	// 仓库只剩另一方案时先借它的密文核对口令；不同盐的后台同步不能写出第二套口令。
 	if err := run(empty, w); err == nil || v.writes != 5 {
-		t.Fatal("stale initialization wrote to repository")
+		t.Fatal("stale initialization wrote to repository", err)
 	}
 }
 
@@ -283,7 +286,7 @@ func TestIMEFirstPassphrase(t *testing.T) {
 		t.Fatal(e)
 	}
 	done := make(chan error, 1)
-	go func() { done <- s.unlock(a, false) }()
+	go func() { done <- s.unlock(a, false, []dictionary{&testWords{}}) }()
 	for i := 1; i <= 2; i++ {
 		for s.View().PromptID != uint64(i) && ctx.Err() == nil {
 			time.Sleep(time.Millisecond)
@@ -295,5 +298,80 @@ func TestIMEFirstPassphrase(t *testing.T) {
 	}
 	if err := <-done; err != nil || len(a.Key) != 32 {
 		t.Fatal(err)
+	}
+}
+
+func TestIMESelectedSchemeIsolation(t *testing.T) {
+	v := &mockVault{}
+	a := &account{api: &client{ctx: t.Context(), send: v.send}, RepoID: 42, RepoName: "example/dict", Branch: "sync", ID: strings.Repeat("a", 32), Token: "test", Salt: make([]byte, 16), Key: make([]byte, 32)}
+	w := &testWords{data: "# Rime user dictionary\n#@/db_name\twanxiang\n#@/db_type\tuserdb\n万象词"}
+	run := func(dev *account, dicts ...dictionary) (string, error) {
+		return syncDictionaries(t.Context(), dev, dicts, func() error { return nil }, func() bool { return true })
+	}
+	if _, err := run(a, w); err != nil || v.writes != 1 {
+		t.Fatal("initial upload", err)
+	}
+	// 只有 ".bin" 的垃圾文件既不是已选方案，也不能被当成借用的口令依据。
+	v.files[".bin"] = mockFile{data: []byte("junk"), revision: strings.Repeat("f", 40)}
+	// 只选万象时，仓库中损坏的另一方案不能被下载、解密，也不能拦住合并。
+	v.files["rime_ice.bin"] = mockFile{data: []byte("broken"), revision: strings.Repeat("e", 40)}
+	a.Ice.Seen = true
+	w.data += "新词"
+	if _, err := run(a, w); err != nil || v.writes != 2 || string(v.files["rime_ice.bin"].data) != "broken" {
+		t.Fatal("unselected broken file blocked the selected scheme", err)
+	}
+	fresh := &account{api: &client{ctx: t.Context(), send: v.send}, RepoID: 42, RepoName: "example/dict", Branch: "sync", ID: strings.Repeat("b", 32), Token: "test", Salt: make([]byte, 16), Key: make([]byte, 32)}
+	delete(v.files, "rime_ice.bin")
+	if _, err := run(fresh, w); err != nil || !fresh.Seen || fresh.Ice.Seen {
+		t.Fatal("unselected scheme must not be marked seen", err)
+	}
+	if waiting, err := run(fresh, w, &testWords{name: dictRimeIce}); err != nil || waiting != dictRimeIce {
+		t.Fatal("selected scheme without local dictionary must wait", waiting, err)
+	}
+}
+
+func TestIMEInheritedPassphrase(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	v := &mockVault{}
+	api := &client{ctx: ctx, send: v.send}
+	owner := &account{api: api, RepoID: 42, RepoName: "example/dict", Branch: "sync", ID: strings.Repeat("a", 32), Token: "test", Salt: make([]byte, 16)}
+	owner.Key, _ = derive("fixture-only-phrase", owner.Salt)
+	sealed, err := owner.seal(dictWanxiang, snapshots{owner.ID: []byte("# Rime user dictionary\n#@/db_name\twanxiang\n#@/db_type\tuserdb\n万象词")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.files = map[string]mockFile{"wanxiang.bin": {data: sealed, revision: strings.Repeat("d", 40)}}
+	s := &Service{runCtx: ctx}
+	unlock := func(dev *account, pass string) error {
+		done := make(chan error, 1)
+		go func() { done <- s.unlock(dev, false, []dictionary{&testWords{name: dictRimeIce}}) }()
+		for {
+			select {
+			case err := <-done:
+				return err
+			case <-ctx.Done():
+				return errors.New("timed out waiting for passphrase prompt")
+			case <-time.After(time.Millisecond):
+			}
+			if x := s.View(); x.Prompt == "passphrase" && !s.Answer(x.PromptID, pass) {
+				return errors.New("prompt not accepted")
+			}
+		}
+	}
+	device := func(ch string) *account {
+		return &account{api: api, RepoID: 42, RepoName: "example/dict", Branch: "sync", ID: strings.Repeat(ch, 32), Token: "test"}
+	}
+	// 仓库只有万象时，新建雾凇快照必须沿用原口令和盐，不能写出第二套口令。
+	fresh := device("b")
+	if err := unlock(fresh, "fixture-only-phrase"); err != nil || !bytes.Equal(fresh.Salt, owner.Salt) || len(fresh.Key) != 32 {
+		t.Fatal("passphrase and salt must be inherited", err)
+	}
+	if fresh.Seen || len(fresh.Merged) != 0 || fresh.Ice.Seen || len(fresh.Ice.Merged) != 0 {
+		t.Fatal("borrowed snapshot must not be marked seen or imported")
+	}
+	wrong := device("c")
+	if err := unlock(wrong, "another-phrase-long-enough"); err == nil || wrong.Ice.Seen {
+		t.Fatal("wrong passphrase inherited the repository", err)
 	}
 }

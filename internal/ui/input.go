@@ -199,12 +199,18 @@ func (c *Controller) inputPage(ctx *native.Context) {
 			}
 		})
 		settingsGroup(ctx, "个人词库", refreshIcon, func() {
+			// 只有已部署且本设备同意的方案才真的参与同步，名称也只列这些方案。
+			wanxiangScope, iceScope := v.Wanxiang && v.SyncWanxiang, v.RimeIce && v.SyncIce
+			// 未连接时只说明首次开启将申请的范围。
+			if !v.Authorized {
+				iceScope = v.RimeIce
+			}
 			schemes := "万象"
-			if v.RimeIce && (!v.Authorized || v.SyncIce) {
+			switch {
+			case wanxiangScope && iceScope:
+				schemes = "万象与雾凇拼音"
+			case iceScope:
 				schemes = "雾凇拼音"
-				if v.Wanxiang {
-					schemes = "万象与雾凇拼音"
-				}
 			}
 			switch {
 			case !v.Wanxiang && !v.RimeIce:
@@ -243,7 +249,14 @@ func (c *Controller) inputPage(ctx *native.Context) {
 					}
 					preference(ctx, "雾凇拼音", "加入后立即用原仓库和口令加密同步，词库与万象分开保存。", func() { action(add, "add-ice", !v.Wanxiang) })
 				}
-				if v.Wanxiang || v.SyncIce {
+				if v.Wanxiang && !v.SyncWanxiang {
+					add := "加入万象"
+					if !v.Enabled {
+						add = "加入并恢复同步"
+					}
+					preference(ctx, "万象全拼", "加入后立即用原仓库和口令加密同步，词库与雾凇分开保存。", func() { action(add, "add-wanxiang", !v.RimeIce) })
+				}
+				if wanxiangScope || iceScope {
 					label := schemes + " · 已暂停"
 					if v.Enabled {
 						label = schemes + " · 每 15 分钟检查，空闲 1 分钟后同步"
