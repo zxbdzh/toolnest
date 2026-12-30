@@ -239,7 +239,13 @@ func (a *account) scope() error {
 
 var blobID = regexp.MustCompile("^[a-f0-9]{40}$")
 
-func (a *account) download() ([]byte, string, error) {
+type remoteFile struct {
+	data []byte
+	sha  string
+}
+
+// 一次列出两个词库，必须在合并或上传前核对仓库、文件和已有快照。
+func (a *account) download() (map[string]remoteFile, error) {
 	repo := "/repos/" + a.RepoName
 	var info struct {
 		ID      int64
@@ -247,53 +253,60 @@ func (a *account) download() ([]byte, string, error) {
 		Branch  string `json:"default_branch"`
 	}
 	if err := a.get(repo, &info); err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	if !info.Private || info.ID != a.RepoID || info.Branch != a.Branch {
-		return nil, "", errors.New("仓库或可见性已变更")
+		return nil, errors.New("仓库或可见性已变更")
 	}
 	var items []struct {
 		Name, Type, SHA string
 		Size            int
 	}
 	if err := a.get(repo+"/contents?ref="+url.QueryEscape(a.Branch), &items); err != nil {
-		if !a.Seen && (errors.Is(err, httpError(404)) || errors.Is(err, httpError(409))) {
-			return nil, "", errors.New("无法读取专用仓库，请确认已添加 README、默认分支可用且应用有内容读写权限")
+		if !a.Seen && !a.Ice.Seen && (errors.Is(err, httpError(404)) || errors.Is(err, httpError(409))) {
+			return nil, errors.New("无法读取专用仓库，请确认已添加 README、默认分支可用且应用有内容读写权限")
 		}
-		return nil, "", err
+		return nil, err
 	}
+	files := make(map[string]remoteFile)
 	for _, f := range items {
-		if f.Name != "wanxiang.bin" {
+		name, ok := strings.CutSuffix(f.Name, ".bin")
+		if !ok || !validDictName(name) {
 			continue
 		}
-		if f.Type != "file" || !blobID.MatchString(f.SHA) || f.Size < 46 || f.Size > maxFile {
-			return nil, "", errData
+		if f.Type != "file" || !blobID.MatchString(f.SHA) || f.Size < 46 || f.Size > maxFile || files[name].data != nil {
+			return nil, errData
 		}
 		var b struct {
 			SHA, Encoding string
 			Content       []byte
 		}
 		if err := a.get(repo+"/git/blobs/"+f.SHA, &b); err != nil {
-			return nil, "", err
+			return nil, err
 		}
 		if b.SHA != f.SHA || b.Encoding != "base64" || len(b.Content) != f.Size {
-			return nil, "", errData
+			return nil, errData
 		}
-		return b.Content, f.SHA, nil
+		files[name] = remoteFile{b.Content, f.SHA}
 	}
-	// 旧设备曾见过快照时，远程缺失绝不能当成首次使用。
-	if a.Seen || len(items) == 0 || len(items) >= 1000 {
-		return nil, "", errors.New("远端快照缺失，已暂停写入")
+	// 目录可能被截断，或已有词库被移除。都不能当作新仓库初始化。
+	if len(items) == 0 || len(items) >= 1000 ||
+		(a.Seen && files[dictWanxiang].data == nil) || (a.Ice.Seen && files[dictRimeIce].data == nil) {
+		return nil, errors.New("远端快照缺失，已暂停写入")
 	}
-	return nil, "", nil
+	return files, nil
 }
-func (a *account) upload(data []byte, sha string) error {
+
+func (a *account) upload(name string, data []byte, sha string) error {
+	if !validDictName(name) {
+		return errData
+	}
 	body := map[string]any{"message": "sync encrypted dictionary", "branch": a.Branch, "content": data}
 	if sha != "" {
 		body["sha"] = sha
 	}
 	var reply struct{ Content struct{ SHA string } }
-	if err := a.api.request(apiURL+"/repos/"+a.RepoName+"/contents/wanxiang.bin", a.Token, body, &reply); err != nil {
+	if err := a.api.request(apiURL+"/repos/"+a.RepoName+"/contents/"+name+".bin", a.Token, body, &reply); err != nil {
 		return err
 	}
 	if !blobID.MatchString(reply.Content.SHA) {

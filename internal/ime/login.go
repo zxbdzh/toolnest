@@ -142,27 +142,30 @@ func (s *Service) retryAuthorizedRead(read func() error) error {
 	}
 }
 
-func (s *Service) unlock(a *account, requireArchive bool) error {
-	var data []byte
-	var sha string
+func (s *Service) unlock(a *account, takeover bool) error {
+	var files map[string]remoteFile
 	err := s.retryAuthorizedRead(func() error {
 		var err error
-		data, sha, err = a.download()
+		files, err = a.download()
 		return err
 	})
 	if err != nil {
 		return err
 	}
-	// 另一台新设备可能先完成了首次上传；重新授权时允许未写出首份快照的本机改用云端口令。
-	if sha != "" && !a.Seen && len(a.Merged) == 0 && len(a.Key) != 0 && !bytes.Equal(a.Salt, data[:16]) {
-		a.Key = nil
+	data := files[dictWanxiang].data
+	if data == nil && takeover {
+		return errors.New("原仓库缺少万象快照，未接管")
 	}
-	if sha == "" && requireArchive {
-		return errors.New("原仓库缺少快照，未接管")
+	if data == nil {
+		data = files[dictRimeIce].data
+	}
+	// 两台空设备可能先后初始化，尚未合并的设备可重新输入另一台已使用的口令。
+	if data != nil && !a.Seen && !a.Ice.Seen && len(a.Merged) == 0 && len(a.Ice.Merged) == 0 && !bytes.Equal(a.Salt, data[:16]) {
+		a.Key = nil
 	}
 	if len(a.Key) == 0 {
 		prompt := "为新词库设置加密口令（至少 16 个字符）。请妥善保存，其他设备也需要这个口令。"
-		if sha != "" {
+		if data != nil {
 			prompt = "已找到加密词库。请输入第一台设备使用的词库口令。"
 		}
 		pass, e := s.ask("passphrase", prompt)
@@ -173,8 +176,8 @@ func (s *Service) unlock(a *account, requireArchive bool) error {
 			pass = ""
 			return errors.New("词库加密口令至少需要 16 个字符")
 		}
-		if sha != "" {
-			a.Salt = data[:16]
+		if data != nil {
+			a.Salt = data[:16:16]
 		} else {
 			again, e := s.ask("passphrase", "请再次输入新词库的加密口令。")
 			if e != nil {
@@ -196,11 +199,11 @@ func (s *Service) unlock(a *account, requireArchive bool) error {
 			return err
 		}
 	}
-	if sha != "" {
-		if _, err = a.open(data); err != nil {
+	for name, file := range files {
+		if _, err = a.open(name, file.data); err != nil {
 			return errors.New("无法解密已有词库，请核对原口令和仓库。本机与云端词库均未改动。")
 		}
-		a.Seen = true
+		a.state(name).Seen = true
 	}
 	return nil
 }

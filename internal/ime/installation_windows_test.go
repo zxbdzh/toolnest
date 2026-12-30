@@ -9,6 +9,32 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
+func TestIMEIceDeployment(t *testing.T) {
+	d := rime{profile: t.TempDir()}
+	build := filepath.Join(d.profile, "build")
+	if err := os.Mkdir(build, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"rime_ice.schema.yaml", "rime_ice.table.bin", "wanxiang.schema.yaml"} {
+		if err := os.WriteFile(filepath.Join(build, file), []byte("fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dicts, err := d.dictionaries()
+	if err != nil || len(dicts) != 1 || dicts[0].dictionaryName() != dictRimeIce {
+		t.Fatal("ice-only installation must not require wanxiang", err)
+	}
+	if _, err := dicts[0].backup(); !errors.Is(err, errNewDevice) {
+		t.Fatal("unexpected backup on empty profile", err)
+	}
+	if err := os.WriteFile(filepath.Join(build, "wanxiang.table.bin"), []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if dicts, err = d.dictionaries(); err != nil || len(dicts) != 2 || dicts[0].dictionaryName() != dictWanxiang || dicts[1].dictionaryName() != dictRimeIce {
+		t.Fatal("both schemes should be available", err)
+	}
+}
+
 func TestIMEInstallation(t *testing.T) {
 	stale, valid := t.TempDir(), t.TempDir()
 	partial, invalid := t.TempDir(), t.TempDir()

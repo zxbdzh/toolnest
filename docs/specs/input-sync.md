@@ -14,7 +14,9 @@
 从 0.0.13 起，`internal/ime/catalog.go` 内置 [ToolNest Dictionary Sync](https://github.com/apps/toolnest-dictionary-sync) 的公开标识。GitHub App 开启设备授权和授权过期，不需要在客户端配置应用私钥或客户端密钥。设备登录和续期使用应用公开的 Client ID，账号和加密密钥由 Windows 本机保护。独立版已接管的设备仍使用原应用身份续期，主动重新授权时核对同一仓库和分支。
 
 - `GitHubClientID`、`GitHubAppID`、`GitHubSlug` 对应 Client ID、数字应用 ID 和应用短名称。用 `TestIMEPublishedSync` 检查发布配置。设置 `TOOLNEST_IME_LIVE_DEVICE=1` 后运行 `TestIMELiveDeviceCode` 可核对 GitHub 公开资料、设备码签发和未确认设备的首次轮询，不输出设备码，不登录或访问个人仓库。
-- `TestIMEDeviceConnection` 使用临时用户目录、模拟 GitHub 和合成词库，覆盖新设备、原仓库解密、错误口令、双向同步、令牌刷新、暂停和恢复。新设备没有旧版目录是正常状态。
+- 以终末地部署目录中各自的方案和词典为准。新版连接时确认同步范围，旧设备继续同步万象，可在「个人词库」加入雾凇。接管独立版时仍须验证和备份万象。组件更新依旧只管理万象。
+- `wanxiang.bin` 沿用原格式和设备记录。雾凇使用 `rime_ice.bin`，共用仓库和加密口令，按文件名校验密文和词库标识，分别保存各设备的合并记录。已见过的远端文件消失时暂停写入。没有本地词库和云端快照的方案跳过，不生成占位文件。
+- `TestIMEDeviceConnection` 和 `TestIMETwoDictionaries` 使用临时目录、模拟 GitHub 和合成词库，覆盖原授权加入雾凇、单独使用雾凇、双词库合并、错误口令、快照异常、令牌刷新、暂停和恢复。
 
 ## 万象兼容清单
 

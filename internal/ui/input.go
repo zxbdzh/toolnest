@@ -148,15 +148,24 @@ func (c *Controller) inputPage(ctx *native.Context) {
 				title = "终末地输入法"
 				detail = "已安装，尚未检测到万象全拼"
 			}
+			if v.RimeIce {
+				title = "终末地 · 雾凇拼音"
+				detail = "已部署雾凇拼音，可直接同步个人词库。"
+			}
 			if v.Wanxiang {
 				title = "终末地 · 万象全拼"
+				if v.RimeIce {
+					title = "终末地 · 万象全拼与雾凇拼音"
+				}
 				detail = "已安装，保留个人配置"
 				if v.Managed {
 					detail = "已验证万象 Base " + v.Component
 				}
 			}
 			preference(ctx, title, detail, func() {
-				if !v.Wanxiang {
+				if v.RimeIce && !v.Wanxiang && !v.Managed {
+					action("安装万象", "install", false)
+				} else if !v.Wanxiang {
 					action("开始安装", "install", true)
 				} else if !v.Managed {
 					action("验证组件", "install", false)
@@ -190,9 +199,18 @@ func (c *Controller) inputPage(ctx *native.Context) {
 			}
 		})
 		settingsGroup(ctx, "个人词库", refreshIcon, func() {
+			schemes := "万象"
+			if v.RimeIce && (!v.Authorized || v.SyncIce) {
+				schemes = "雾凇拼音"
+				if v.Wanxiang {
+					schemes = "万象与雾凇拼音"
+				}
+			}
 			switch {
-			case !v.Wanxiang:
-				preference(ctx, "未开启同步", "安装万象后，可选用私有仓库在设备间合并常用词。", func() {})
+			case !v.Wanxiang && !v.RimeIce:
+				preference(ctx, "未检测到输入方案", "请在终末地部署雾凇拼音或万象。", func() {})
+			case v.Legacy && !v.Wanxiang:
+				preference(ctx, "发现独立版", "请先部署万象，再接管原词库。", func() {})
 			case v.Legacy:
 				preference(ctx, "发现独立版", "输入原仓库的数字 ID。先验证并备份，确认后才会停止独立版。", func() {})
 				native.Row(ctx).Gap(8).Padding(10, 0).Children(func() {
@@ -201,7 +219,7 @@ func (c *Controller) inputPage(ctx *native.Context) {
 				})
 			case !v.Authorized:
 				if v.CanAuthorize {
-					preference(ctx, "在这台电脑开启同步", "已有词库请用原账号和口令。首次使用请先完成下方两步。", func() { action("开启同步", "enable", true) })
+					preference(ctx, "同步"+schemes+"个人词库", "已有词库请用原账号和口令。首次使用请先完成下方两步。", func() { action("开启同步", "enable", true) })
 				}
 				preference(ctx, "准备私有仓库", "选择 Private 并添加 README。已有专用仓库可跳过。", func() {
 					if secondaryButton(ctx, "创建仓库", controlOptions{disabled: busy || !v.CanAuthorize}).Clicked() {
@@ -218,17 +236,26 @@ func (c *Controller) inputPage(ctx *native.Context) {
 					preference(ctx, "尚未配置 GitHub App", "当前版本暂不能新建同步连接，输入法可正常使用。", func() {})
 				}
 			default:
-				label := "已暂停"
-				if v.Enabled {
-					label = "每 15 分钟检查，空闲 60 秒后同步"
-				}
-				preference(ctx, v.Repository, label, func() {
-					if v.Enabled {
-						action("立即同步", "sync", true)
-					} else {
-						action("恢复同步", "enable", true)
+				if v.RimeIce && !v.SyncIce {
+					add := "加入雾凇"
+					if !v.Enabled {
+						add = "加入并恢复同步"
 					}
-				})
+					preference(ctx, "雾凇拼音", "加入后立即用原仓库和口令加密同步，词库与万象分开保存。", func() { action(add, "add-ice", !v.Wanxiang) })
+				}
+				if v.Wanxiang || v.SyncIce {
+					label := schemes + " · 已暂停"
+					if v.Enabled {
+						label = schemes + " · 每 15 分钟检查，空闲 1 分钟后同步"
+					}
+					preference(ctx, v.Repository, label, func() {
+						if v.Enabled {
+							action("立即同步", "sync", true)
+						} else {
+							action("恢复同步", "enable", true)
+						}
+					})
+				}
 				timeText := v.LastSync
 				if timeText == "" {
 					timeText = "尚无成功记录"
@@ -243,7 +270,7 @@ func (c *Controller) inputPage(ctx *native.Context) {
 				})
 			}
 		})
-		text("隐藏到托盘后继续运行。退出 ToolNest 会停止同步，下一次打开时补查。", theme.TextMuted)
+		text("托盘运行时继续同步，退出后暂停，下次启动时补查。", theme.TextMuted)
 	})
 }
 func (c *Controller) inputDialog(ctx *native.Context, kind string) {

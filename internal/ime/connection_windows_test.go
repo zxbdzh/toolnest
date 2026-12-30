@@ -60,7 +60,7 @@ func TestIMEDeviceConnection(t *testing.T) {
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 		}}
 		done := make(chan error, 1)
-		go func() { done <- s.syncPersonal(api, op, "", dict, func() bool { return true }) }()
+		go func() { done <- s.syncPersonal(api, op, "", []dictionary{dict}, func() bool { return true }) }()
 		var asked []string
 		code := false
 		for {
@@ -102,7 +102,7 @@ func TestIMEDeviceConnection(t *testing.T) {
 	if err := run(first, local, "enable", phrase, "confirm,passphrase,passphrase"); err != nil {
 		t.Fatal(err)
 	}
-	if vault.writes != 1 || bytes.Contains(vault.blob, []byte("示例词条")) || !first.prefs.Enabled || first.prefs.LastSync == "" {
+	if vault.writes != 1 || bytes.Contains(vault.files["wanxiang.bin"].data, []byte("示例词条")) || !first.prefs.Enabled || first.prefs.LastSync == "" {
 		t.Fatal("initial encrypted upload failed")
 	}
 	other := &testWords{}
@@ -145,5 +145,45 @@ func TestIMEDeviceConnection(t *testing.T) {
 	// 两台空设备可能各自生成了盐，第一份快照建立后允许未上传过的设备重新输入原口令。
 	if err := run(empty, &testWords{}, "login", phrase, "confirm,passphrase"); err != nil || vault.writes != 4 {
 		t.Fatal("second device could not reconnect after another device initialized the archive", err)
+	}
+
+	// 原设备继续只同步万象，主动加入雾凇时复用已保存的账号、口令与设备身份。
+	old := vault.files["wanxiang.bin"]
+	iceWords := strings.Replace(words, "wanxiang", "rime_ice", 1)
+	ice := &testWords{name: dictRimeIce}
+	api := &client{ctx: t.Context(), send: vault.send}
+	both := []dictionary{local, ice}
+	if err := first.syncPersonal(api, "sync", "", both, func() bool { return true }); err != nil || first.prefs.SyncIce || vault.writes != 4 {
+		t.Fatal("upgrade silently expanded synchronization", err)
+	}
+	if err := first.syncPersonal(api, "add-ice", "", both, func() bool { return true }); err != nil || !first.prefs.SyncIce || vault.writes != 4 || !strings.Contains(first.View().Message, "雾凇拼音还没有词条") {
+		t.Fatal("empty dictionary was reported as synced", err)
+	}
+	ice.data = iceWords
+	if err := first.syncPersonal(api, "sync", "", both, func() bool { return true }); err != nil || vault.writes != 5 {
+		t.Fatal("existing device could not add rime_ice", err)
+	}
+	if !bytes.Equal(old.data, vault.files["wanxiang.bin"].data) || bytes.Contains(vault.files["rime_ice.bin"].data, []byte("示例词条")) {
+		t.Fatal("unexpected write or plaintext")
+	}
+	// 只有雾凇的仓库也必须用原口令解锁，错误口令不能写设备授权。
+	vault = &mockVault{}
+	sender, receiver := device(), device()
+	if err := run(sender, ice, "enable", phrase, "confirm,passphrase,passphrase"); err != nil || vault.writes != 1 || len(vault.files["rime_ice.bin"].data) == 0 {
+		t.Fatal("rime_ice only", err)
+	}
+	fresh := &testWords{name: dictRimeIce}
+	if err := run(receiver, fresh, "enable", "wrong-ice-passphrase", "confirm,passphrase"); err == nil || fresh.data != "" || receiver.prefs.Enabled || vault.writes != 1 {
+		t.Fatal("wrong passphrase accepted for rime_ice")
+	}
+	if err := run(receiver, fresh, "enable", phrase, "confirm,passphrase"); err != nil || fresh.data != iceWords || !receiver.prefs.SyncIce || vault.writes != 2 {
+		t.Fatal("rime_ice bootstrap", err)
+	}
+	fresh.data += "新词"
+	if err := run(receiver, fresh, "sync", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(sender, ice, "sync", "", ""); err != nil || !strings.Contains(ice.merged, "新词") || vault.writes != 3 {
+		t.Fatal("reverse rime_ice sync", err)
 	}
 }

@@ -16,15 +16,19 @@ import (
 )
 
 func legacyRoot() string { return filepath.Join(os.Getenv("LOCALAPPDATA"), "EndfieldWanxiangSync") }
-func (s *Service) probe() (bool, bool, bool, string) {
+func (s *Service) probe() (bool, bool, bool, bool, string) {
 	base, i := installation()
-	_, d := detect()
+	var wanxiang, ice bool
+	if d, err := detect(); err == nil {
+		wanxiang, _ = d.deployed(dictWanxiang)
+		ice, _ = d.deployed(dictRimeIce)
+	}
 	_, e := os.Stat(filepath.Join(legacyRoot(), "account.dpapi"))
 	var current string
 	if i == nil {
 		current = productVersion(base)
 	}
-	return i == nil, d == nil, e == nil, current
+	return i == nil, wanxiang, ice, e == nil, current
 }
 func (s *Service) idle() bool { return ready(false) }
 func readAccount(dir string, id int64, c *client) (*account, error) {
@@ -65,17 +69,45 @@ func (s *Service) personal(c *client, op, arg string, auto bool) error {
 	if err != nil {
 		return err
 	}
-	return s.syncPersonal(c, op, arg, d, func() bool { return ready(!auto) })
+	dicts, err := d.dictionaries()
+	if err != nil {
+		return err
+	}
+	return s.syncPersonal(c, op, arg, dicts, func() bool { return ready(!auto) })
 }
 
 // 授权、首次合并和后台同步共用同一份仓库绑定与本机设备记录。
-func (s *Service) syncPersonal(c *client, op, arg string, d dictionary, available func() bool) error {
+func (s *Service) syncPersonal(c *client, op, arg string, dicts []dictionary, available func() bool) error {
 	p := s.prefs
 	if op == "sync" && !p.Enabled {
 		return errors.New("尚未启用同步")
 	}
 	legacy := legacyRoot()
 	take := op == "takeover"
+	// 老版本仅获准同步万象。升级、恢复和重新授权都不自动扩大范围。
+	var selected []dictionary
+	hasIce := false
+	for _, d := range dicts {
+		switch d.dictionaryName() {
+		case dictRimeIce:
+			hasIce = true
+			if take || (!p.SyncIce && op != "add-ice" && p.RepoID != 0) {
+				continue
+			}
+			p.SyncIce = true
+		case dictWanxiang:
+		default:
+			return errData
+		}
+		selected = append(selected, d)
+	}
+	if op == "add-ice" && (!hasIce || p.RepoID == 0) {
+		return errors.New("请先部署雾凇拼音并连接词库仓库")
+	}
+	if len(selected) == 0 {
+		return errors.New("没有可同步的输入方案，请在「个人词库」加入雾凇或部署万象")
+	}
+	dicts = selected
 	if take && (!s.View().Legacy || p.RepoID != 0) {
 		return errors.New("无法重复接管，请检查旧版状态")
 	}
@@ -143,10 +175,10 @@ func (s *Service) syncPersonal(c *client, op, arg string, d dictionary, availabl
 		if err = s.authorize(a); err != nil {
 			return err
 		}
-		if _, err = s.ask("confirm", "确认使用私有仓库 "+a.RepoName+"？词库会在本机加密，只同步 wanxiang.bin。"); err != nil {
+		if _, err = s.ask("confirm", "确认使用私有仓库 "+a.RepoName+"？将在本机加密并同步"+dictionaryLabel(dicts)+"的个人词库。"); err != nil {
 			return err
 		}
-		if err = s.unlock(a, p.RepoID != 0 && a.Seen); err != nil {
+		if err = s.unlock(a, false); err != nil {
 			return err
 		}
 	} else {
@@ -167,11 +199,12 @@ func (s *Service) syncPersonal(c *client, op, arg string, d dictionary, availabl
 	}
 	p.RepoID, p.Repository = a.RepoID, a.RepoName
 	if take {
+		// 独立版只管理万象，接管时仍必须验证并备份原词库。
 		if !available() {
 			return errBusy
 		}
-		b, e := d.backup()
-		if e != nil || !validDict(b) {
+		b, e := dicts[0].backup()
+		if e != nil || !validDict(dictWanxiang, b) {
 			return errors.New("旧版词库备份失败，未接管")
 		}
 		bk, e := os.MkdirTemp(s.cfg.Root, "before-takeover-")
@@ -209,7 +242,7 @@ func (s *Service) syncPersonal(c *client, op, arg string, d dictionary, availabl
 				return e
 			}
 			if take {
-				if e := syncDict(c.ctx, a, d, func() error { return storeAccount(s.cfg.Root, a) }, available); e != nil {
+				if _, e := syncDictionaries(c.ctx, a, dicts, func() error { return storeAccount(s.cfg.Root, a) }, available); e != nil {
 					return e
 				}
 				p.LastSync = time.Now().Format("2006-01-02 15:04")
@@ -232,45 +265,96 @@ func (s *Service) syncPersonal(c *client, op, arg string, d dictionary, availabl
 		s.message("已接管同步并完成首次合并，旧程序和备份已保留")
 		return nil
 	}
-	s.message("正在合并个人词库")
-	if err = syncDict(c.ctx, a, d, func() error { return storeAccount(s.cfg.Root, a) }, available); err != nil {
+	s.message("正在合并" + dictionaryLabel(dicts) + "个人词库")
+	waiting, err := syncDictionaries(c.ctx, a, dicts, func() error { return storeAccount(s.cfg.Root, a) }, available)
+	if err != nil {
 		return err
 	}
 	p.LastSync = time.Now().Format("2006-01-02 15:04")
 	if err = s.save(p); err != nil {
 		return err
 	}
-	s.message("个人词库同步完成")
+	switch waiting {
+	case dictRimeIce:
+		s.message("万象已同步。雾凇拼音还没有词条，用它输入常用词后再同步。")
+	case dictWanxiang:
+		s.message("雾凇拼音已同步。万象还没有词条，用它输入常用词后再同步。")
+	default:
+		s.message(dictionaryLabel(dicts) + "个人词库同步完成")
+	}
 	return nil
 }
-func syncDict(ctx context.Context, a *account, d dictionary, save func() error, available func() bool) error {
-	data, sha, err := a.download()
-	if err != nil {
-		return err
+
+func dictionaryLabel(dicts []dictionary) string {
+	if len(dicts) == 2 {
+		return "万象与雾凇拼音"
 	}
-	snap := snapshots{}
-	if sha != "" {
-		snap, err = a.open(data)
+	return schemeName(dicts[0].dictionaryName())
+}
+
+func schemeName(name string) string {
+	if name == dictRimeIce {
+		return "雾凇拼音"
+	}
+	return "万象"
+}
+
+// 两个方案只有一个有数据时，返回另一个方案名，界面单独提示。
+func syncDictionaries(ctx context.Context, a *account, dicts []dictionary, save func() error, available func() bool) (string, error) {
+	files, err := a.download()
+	if err != nil {
+		return "", err
+	}
+	// 两份快照共用口令。先验证全部密文，避免另一台空设备先上传时写出不同口令的第二份词库。
+	remote := make(map[string]snapshots)
+	for name, file := range files {
+		remote[name], err = a.open(name, file.data)
 		if err != nil {
-			return err
+			return "", fmt.Errorf("%s快照无效，%w", schemeName(name), err)
 		}
-		a.Seen = true
 	}
-	out, err := a.exchange(snap, d, save, func() bool { return ctx.Err() == nil && available() })
-	if err != nil {
-		return err
+	var waiting string
+	synced := false
+	for _, d := range dicts {
+		name := d.dictionaryName()
+		snap := remote[name]
+		if snap == nil {
+			snap = snapshots{}
+		}
+		state := a.state(name)
+		if len(snap) > 0 && !state.Seen {
+			state.Seen = true
+			if err = save(); err != nil {
+				return "", err
+			}
+		}
+		out, err := a.exchange(snap, d, save, func() bool { return ctx.Err() == nil && available() })
+		if errors.Is(err, errNewDevice) {
+			waiting = name
+			continue
+		}
+		if err != nil {
+			return "", fmt.Errorf("%s同步失败，%w", schemeName(name), err)
+		}
+		synced = true
+		if out == nil {
+			continue
+		}
+		if err = ctx.Err(); err != nil {
+			return "", err
+		}
+		if err = a.upload(name, out, files[name].sha); err != nil {
+			return "", fmt.Errorf("%s上传失败，%w", schemeName(name), err)
+		}
+		state.Seen = true
+		if err = save(); err != nil {
+			return "", err
+		}
 	}
-	if out == nil {
-		return nil
+	if !synced {
+		return "", errNewDevice
 	}
-	if err = ctx.Err(); err != nil {
-		return err
-	}
-	if err = a.upload(out, sha); err != nil {
-		return err
-	}
-	a.Seen = true
-	return save()
+	return waiting, nil
 }
 
 // 仅操作本人当前会话、已识别目录中的独立版启动项。只发协作退出信号，不强杀。

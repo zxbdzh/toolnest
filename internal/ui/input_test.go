@@ -123,6 +123,27 @@ func TestIMEComponentControls(t *testing.T) {
 	}
 }
 
+func TestIMEIceControls(t *testing.T) {
+	c := New(fixture())
+	d := &demoInput{v: ime.View{Available: true, Installed: true, RimeIce: true, CanAuthorize: true}}
+	c.page, c.input.tool = "ime", d
+	tt := native.NewTester(c.render, 1000, 700)
+	if !tt.HasText("开启同步") || !tt.HasText("雾凇拼音") || tt.HasText("验证组件") || tt.HasText("空闲时更新万象") {
+		t.Fatal("仅部署雾凇时应可同步", tt.Texts())
+	}
+	d.v.Wanxiang, d.v.Enabled, d.v.Authorized = true, true, true
+	d.v.Repository = "demo/words"
+	tt.Frame()
+	if err := tt.Click("加入雾凇"); err != nil || len(d.calls) != 1 || d.calls[0] != "add-ice" {
+		t.Fatal("已有设备应沿用原授权", err, d.calls)
+	}
+	d.v.SyncIce = true
+	tt.Advance(time.Second)
+	if tt.HasText("加入雾凇") || !tt.HasText("立即同步") || !tt.HasText("万象与雾凇拼音") {
+		t.Fatal(tt.Texts())
+	}
+}
+
 func TestIMEConnectExisting(t *testing.T) {
 	c := New(fixture())
 	cfg := ime.Production("")
@@ -179,7 +200,7 @@ func TestIMEViews(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	for _, scene := range []string{"new", "connect", "connect-narrow", "manual-deploy", "manual-deploy-narrow", "sync", "narrow", "handoff", "authorize", "conflict", "download", "startup", "passphrase"} {
+	for _, scene := range []string{"new", "ice", "add-ice", "dual", "dual-narrow", "connect", "connect-narrow", "manual-deploy", "manual-deploy-narrow", "sync", "narrow", "handoff", "authorize", "conflict", "download", "startup", "passphrase"} {
 		a := fixture()
 		c := New(a)
 		v := ime.View{Available: true, Installed: true, Wanxiang: true, CanAuthorize: true, CanUpdate: true, Managed: true, Auto: true, Component: "18.4.3"}
@@ -195,6 +216,18 @@ func TestIMEViews(t *testing.T) {
 		case "manual-deploy", "manual-deploy-narrow":
 			v = manualDeployView()
 			if scene == "manual-deploy-narrow" {
+				w, h = 620, 520
+				a.state.Settings.TextSize = "comfortable"
+				a.state.Settings.Theme = "dark"
+			}
+		case "ice":
+			v = ime.View{Available: true, Installed: true, RimeIce: true, CanAuthorize: true}
+		case "add-ice", "dual", "dual-narrow":
+			v.RimeIce, v.Authorized, v.Enabled = true, true, true
+			v.SyncIce = scene != "add-ice"
+			v.Repository = "demo/words"
+			v.LastSync = "2026-12-29 09:15"
+			if scene == "dual-narrow" {
 				w, h = 620, 520
 				a.state.Settings.TextSize = "comfortable"
 				a.state.Settings.Theme = "dark"

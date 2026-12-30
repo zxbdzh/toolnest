@@ -42,8 +42,44 @@ func lock(root, name string) (windows.Handle, error) {
 	return windows.CreateFile(p, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil, windows.OPEN_ALWAYS, windows.FILE_ATTRIBUTE_NORMAL, 0)
 }
 
-type rime struct{ exe, profile, path string }
+type rime struct{ exe, profile, syncDir, name string }
 
+func (d rime) dictionaryName() string { return d.name }
+
+// 雾凇随终末地提供，个人同步与万象组件的安装、验证分开判断。
+func (d rime) deployed(name string) (bool, error) {
+	if !validDictName(name) {
+		return false, errData
+	}
+	for _, suffix := range []string{".schema.yaml", ".table.bin"} {
+		info, err := os.Stat(filepath.Join(d.profile, "build", name+suffix))
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if !info.Mode().IsRegular() || info.Size() == 0 {
+			return false, errors.New("输入方案文件异常，请检查终末地部署结果")
+		}
+	}
+	return true, nil
+}
+
+func (d rime) dictionaries() ([]dictionary, error) {
+	var dicts []dictionary
+	for _, name := range []string{dictWanxiang, dictRimeIce} {
+		ok, err := d.deployed(name)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			d.name = name
+			dicts = append(dicts, d)
+		}
+	}
+	return dicts, nil
+}
 func value(key registry.Key, name string, flags uint32) (string, error) {
 	k, e := registry.OpenKey(key, "SOFTWARE\\Murchey\\EndfieldIME", registry.QUERY_VALUE|flags)
 	if e != nil {
@@ -105,11 +141,6 @@ func detect() (rime, error) {
 		return rime{}, err
 	}
 	exe := filepath.Join(base, "WeaselDeployer.exe")
-	for _, path := range []string{filepath.Join(dir, "build", "wanxiang.schema.yaml"), filepath.Join(dir, "build", "wanxiang.table.bin")} {
-		if _, err = os.Stat(path); err != nil {
-			return rime{}, errors.New("未找到已部署的万象 Base，请运行安装入口")
-		}
-	}
 	meta, err := os.ReadFile(filepath.Join(dir, "installation.yaml"))
 	if err != nil {
 		return rime{}, err
@@ -118,7 +149,7 @@ func detect() (rime, error) {
 	if match == nil {
 		return rime{}, errors.New("无法识别终末地设备目录")
 	}
-	return rime{exe, dir, filepath.Join(dir, "sync", string(match[1]), "wanxiang.userdb.txt")}, nil
+	return rime{exe: exe, profile: dir, syncDir: filepath.Join(dir, "sync", string(match[1]))}, nil
 }
 func (d rime) run(action, arg string) error {
 	c := exec.Command(d.exe, "/dict", action, arg)
@@ -134,24 +165,31 @@ func (d rime) run(action, arg string) error {
 	return nil
 }
 func (d rime) backup() ([]byte, error) {
+	if !validDictName(d.name) {
+		return nil, errData
+	}
 	// 仅确认为不存在才走新设备恢复。锁冲突、权限错误等绝不能当成空词库。
-	if _, err := os.Stat(filepath.Join(d.profile, "wanxiang.userdb")); errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(d.profile, d.name+".userdb")); errors.Is(err, os.ErrNotExist) {
 		return nil, errNewDevice
 	} else if err != nil {
 		return nil, err
 	}
-	old, _ := os.Stat(d.path)
-	if err := d.run("backup", "wanxiang"); err != nil {
+	path := filepath.Join(d.syncDir, d.name+".userdb.txt")
+	old, err := os.Stat(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	info, err := os.Stat(d.path)
+	if err := d.run("backup", d.name); err != nil {
+		return nil, err
+	}
+	info, err := os.Stat(path)
 	if err != nil || info.Size() > 8<<20 || (old != nil && old.ModTime().Equal(info.ModTime())) {
 		return nil, errors.New("未找到新快照，请检查默认 sync 目录")
 	}
-	return os.ReadFile(d.path)
+	return os.ReadFile(path)
 }
 func (d rime) merge(data []byte) error {
-	if !validDict(data) {
+	if !validDict(d.name, data) {
 		return errData
 	}
 	dir, err := os.MkdirTemp(d.profile, "import-*")
@@ -159,7 +197,7 @@ func (d rime) merge(data []byte) error {
 		return err
 	}
 	defer os.Remove(dir)
-	p := filepath.Join(dir, "wanxiang.userdb.txt")
+	p := filepath.Join(dir, d.name+".userdb.txt")
 	defer os.Remove(p)
 	if err = os.WriteFile(p, data, 0600); err != nil {
 		return err

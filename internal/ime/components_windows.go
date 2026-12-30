@@ -169,8 +169,14 @@ func (s *Service) components(c *client, action string, auto bool) error {
 		return e
 	}
 	if !managed {
-		if _, e = detect(); e != nil {
-			return e
+		d, err := detect()
+		if err != nil {
+			return err
+		}
+		if ok, err := d.deployed(dictWanxiang); err != nil {
+			return err
+		} else if !ok {
+			return errors.New("未找到已部署的万象 Base，请运行安装入口")
 		}
 		hashes, e := managedFiles(stage)
 		if e != nil {
